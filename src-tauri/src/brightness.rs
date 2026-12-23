@@ -4,7 +4,10 @@ use crate::{
 };
 use std::{
     ptr,
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicU8, Ordering},
+        Mutex,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -22,7 +25,15 @@ use windows::{
     },
 };
 
+const UNKNOWN: u8 = u8::MAX;
+static LEVEL: AtomicU8 = AtomicU8::new(UNKNOWN);
 static OWN_CHANGE: Mutex<Option<(u8, Instant)>> = Mutex::new(None);
+
+/// The current level when it is 0 or 100. A brightness key cannot change it any
+/// further there, so Windows shows its flyout without reporting a new level.
+pub fn at_limit() -> Option<u8> {
+    Some(LEVEL.load(Ordering::Relaxed)).filter(|level| matches!(level, 0 | 100))
+}
 
 #[derive(Default)]
 pub struct Brightness(Mutex<()>);
@@ -83,7 +94,7 @@ fn monitor(app: &AppHandle, shell: &Shell) -> Result<()> {
     let _apartment = Apartment::new()?;
     unsafe {
         let service = connect()?;
-        let mut previous = current(&service).ok();
+        LEVEL.store(current(&service).unwrap_or(UNKNOWN), Ordering::Relaxed);
         let events = service.ExecNotificationQuery(
             &BSTR::from("WQL"),
             &BSTR::from("SELECT * FROM WmiMonitorBrightnessEvent"),
@@ -93,10 +104,8 @@ fn monitor(app: &AppHandle, shell: &Shell) -> Result<()> {
         loop {
             let event = next(&events, WBEM_INFINITE)?;
             let level = u32::try_from(&property(&event, w!("Brightness"))?)?.min(100) as u8;
-            if previous.replace(level) == Some(level) {
-                continue;
-            }
-            if shell.panel_open() {
+            let changed = LEVEL.swap(level, Ordering::Relaxed) != level;
+            if changed && shell.panel_open() {
                 let _ = app.emit("brightness", level);
             }
             let mut own = OWN_CHANGE.lock().unwrap();

@@ -2,6 +2,7 @@ use crate::{
     art::Art,
     color::{self, Palette, Rgb},
     desktop::PanelMode,
+    focus::Phase,
     loopback::Signal,
     media::Track,
     settings::{Config, GlowStyle},
@@ -50,6 +51,13 @@ pub fn hit_rect(bounds: RECT, scale: f64, mode: PanelMode, playing: bool, config
 pub enum HudKind {
     Volume { muted: bool },
     Brightness,
+    Timer(Phase),
+}
+
+impl HudKind {
+    pub fn is_level(self) -> bool {
+        !matches!(self, Self::Timer(_))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -435,6 +443,10 @@ impl Surface {
         self.brush.SetColor(&rgba([0.018, 0.015, 0.023], 0.98));
         self.target.FillGeometry(&self.hud_shape, &self.brush, None);
         let white = [0.99, 0.99, 1.0];
+        if let HudKind::Timer(finished) = hud.kind {
+            self.timer_alert(finished, white);
+            return;
+        }
         let track = rect(64.0, 22.0, 307.0, 29.0);
         self.rounded(track, 3.5, [0.20, 0.19, 0.21], 1.0);
         if hud.level > 0 {
@@ -448,6 +460,7 @@ impl Surface {
         }
         self.brush.SetColor(&rgba(white, 1.0));
         match hud.kind {
+            HudKind::Timer(_) => {}
             HudKind::Brightness => {
                 let center = point(43.0, 25.5);
                 self.target.DrawEllipse(
@@ -490,6 +503,41 @@ impl Surface {
                     self.lines(&[(49.0, 18.3), (52.0, 21.8), (52.0, 29.2), (49.0, 32.7)]);
                 }
             }
+        }
+    }
+
+    unsafe fn timer_alert(&self, finished: Phase, white: Rgb) {
+        self.brush.SetColor(&rgba(white, 1.0));
+        self.target.DrawEllipse(
+            &D2D1_ELLIPSE {
+                point: point(43.0, 25.5),
+                radiusX: 8.0,
+                radiusY: 8.0,
+            },
+            &self.brush,
+            1.6,
+            None,
+        );
+        self.lines(&[(40.0, 14.0), (46.0, 14.0)]);
+        self.lines(&[(43.0, 20.5), (43.0, 25.5), (46.5, 27.5)]);
+        let (title, detail) = match finished {
+            Phase::Focus => ("Focus finished", "Your break is ready to start"),
+            Phase::Break => ("Break finished", "Your next focus is ready to start"),
+        };
+        for (text, format, top, bottom, color) in [
+            (title, &self.title, 5.0, 25.0, white),
+            (detail, &self.detail, 25.0, 42.0, [0.72, 0.67, 0.68]),
+        ] {
+            let text: Vec<u16> = text.encode_utf16().collect();
+            self.brush.SetColor(&rgba(color, 1.0));
+            self.target.DrawText(
+                &text,
+                format,
+                &rect(64.0, top, 310.0, bottom),
+                &self.brush,
+                D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                DWRITE_MEASURING_MODE_NATURAL,
+            );
         }
     }
 
@@ -1059,6 +1107,8 @@ mod tests {
             HudKind::Brightness,
             HudKind::Volume { muted: false },
             HudKind::Volume { muted: true },
+            HudKind::Timer(Phase::Focus),
+            HudKind::Timer(Phase::Break),
         ] {
             unsafe {
                 surface.target.BeginDraw();

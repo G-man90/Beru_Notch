@@ -201,6 +201,7 @@ fn main() {
             app.manage(settings);
             let shell = desktop::start(app.handle().clone())?;
             app.manage(shell.clone());
+            let alerts = shell.clone();
             let media = media::Media::start(app.handle().clone(), shell.clone())?;
             let clipboard = clipboard::Clipboard::start(
                 app.handle().clone(),
@@ -217,7 +218,8 @@ fn main() {
             app.manage(stats);
             app.manage(clipboard);
             app.manage(bluetooth);
-            app.manage(focus::Focus::default());
+            app.manage(focus::Focus::new(move |phase| alerts.focus_finished(phase)));
+            focus::watch(app.handle().clone())?;
 
             let panel = MenuItem::with_id(app, "panel", "Open BERU", true, None::<&str>)?;
             let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;

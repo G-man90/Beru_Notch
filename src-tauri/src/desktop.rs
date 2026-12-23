@@ -1,8 +1,9 @@
 use crate::{
     audio::Audio,
     bluetooth::Bluetooth,
-    brightness::Brightness,
+    brightness::{self, Brightness},
     color::{self, Palette},
+    focus::Phase,
     input::{self, Event, HitRegions},
     loopback::{Capture, Signal},
     media::Track,
@@ -24,7 +25,13 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
-use windows::Win32::Foundation::RECT;
+use windows::{
+    core::w,
+    Win32::{
+        Foundation::RECT,
+        Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT},
+    },
+};
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -91,6 +98,21 @@ impl Shell {
 
     pub fn hud(&self, hud: Hud) {
         let _ = self.queue.send(Message::Hud(hud));
+    }
+
+    /// Plays the Windows notification sound and shows the result in the notch.
+    pub fn focus_finished(&self, phase: Phase) {
+        let _ = unsafe {
+            PlaySoundW(
+                w!("SystemNotification"),
+                None,
+                SND_ALIAS | SND_ASYNC | SND_NODEFAULT,
+            )
+        };
+        self.hud(Hud {
+            kind: HudKind::Timer(phase),
+            level: 0,
+        });
     }
 
     pub fn native_hud(&self, hud: Hud) {
@@ -169,6 +191,10 @@ pub fn start(app: AppHandle) -> Result<Shell, String> {
 }
 
 const HUD_DURATION: Duration = Duration::from_millis(1_300);
+const TIMER_HUD_DURATION: Duration = Duration::from_secs(5);
+
+/// Windows can show its flyout well after it reports the new level.
+const NATIVE_FLYOUT_WAIT: Duration = Duration::from_millis(800);
 
 struct PendingHud {
     hud: Hud,
@@ -324,15 +350,14 @@ impl Desktop {
             }
             Event::Foreground => {
                 self.refresh_suppression();
-                if self.suppressed {
-                    self.hud = None;
-                    self.pending_hud = None;
-                }
+                self.drop_suppressed_hud();
                 if self.suppressed && !self.manual_open {
                     self.collapse();
                     self.finish_close();
                     self.cancel_pill();
-                    self.overlay.hide();
+                    if self.hud.is_none() {
+                        self.overlay.hide();
+                    }
                     self.update_glow_hit();
                 } else {
                     self.redraw();
@@ -352,6 +377,7 @@ impl Desktop {
                 }
                 return;
             }
+            Event::NativeFlyout(window) => return self.native_flyout(window),
             Event::Brightness(amount) => {
                 let app = self.app.clone();
                 tauri::async_runtime::spawn_blocking(move || {
@@ -395,10 +421,7 @@ impl Desktop {
                 self.config = config;
                 self.update_edge();
                 self.refresh_suppression();
-                if self.suppressed {
-                    self.hud = None;
-                    self.pending_hud = None;
-                }
+                self.drop_suppressed_hud();
                 let _ = self.app.emit("config", &self.config);
                 self.accent_at = Instant::now();
                 self.redraw();
@@ -565,8 +588,39 @@ impl Desktop {
         self.redraw();
     }
 
+    /// Volume and brightness stay visible over fullscreen apps. Timer alerts do not.
+    fn drop_suppressed_hud(&mut self) {
+        if self.suppressed
+            && self
+                .hud
+                .as_ref()
+                .is_some_and(|hud| !hud.value.kind.is_level())
+        {
+            self.hud = None;
+        }
+    }
+
+    /// Windows can show its flyout after BERU's, or without any level change.
+    fn native_flyout(&mut self, window: usize) {
+        let now = Instant::now();
+        if let Some(pending) = &mut self.pending_hud {
+            pending.retry_at = now;
+        } else if self
+            .hud
+            .as_ref()
+            .is_some_and(|hud| hud.value.kind.is_level())
+        {
+            native_flyout::hide(window);
+        } else if let Some(level) = brightness::at_limit() {
+            self.wait_for_native_hud(Hud {
+                kind: HudKind::Brightness,
+                level,
+            });
+        }
+    }
+
     fn show_hud(&mut self, hud: Hud) {
-        if self.suppressed {
+        if self.suppressed && !hud.kind.is_level() {
             return;
         }
         self.pending_hud = None;
@@ -582,21 +636,23 @@ impl Desktop {
         self.hud = Some(ActiveHud {
             value: hud,
             appeared,
-            expires: now + HUD_DURATION,
+            expires: now
+                + if matches!(hud.kind, HudKind::Timer(_)) {
+                    TIMER_HUD_DURATION
+                } else {
+                    HUD_DURATION
+                },
         });
         self.render(self.last_signal);
     }
 
     fn wait_for_native_hud(&mut self, hud: Hud) {
-        if self.suppressed {
-            return;
-        }
         let now = Instant::now();
         let window = self.pending_hud.as_ref().and_then(|pending| pending.window);
         self.pending_hud = Some(PendingHud {
             hud,
             window,
-            until: now + Duration::from_millis(220),
+            until: now + NATIVE_FLYOUT_WAIT,
             retry_at: now,
         });
     }
@@ -654,9 +710,10 @@ impl Desktop {
                 }
             }
         }
-        if self.suppressed
-            || (self.hud.is_none()
-                && (!matches!(mode, PanelMode::Idle | PanelMode::Pill) || self.closing.is_some()))
+        if self.hud.is_none()
+            && (self.suppressed
+                || !matches!(mode, PanelMode::Idle | PanelMode::Pill)
+                || self.closing.is_some())
         {
             self.overlay.hide();
             return;

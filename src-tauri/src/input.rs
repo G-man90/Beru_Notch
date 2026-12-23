@@ -1,3 +1,4 @@
+use crate::native_flyout;
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -30,6 +31,7 @@ pub enum Event {
     TogglePanel,
     Brightness(i16),
     Volume(VolumeKey),
+    NativeFlyout(usize),
 }
 
 #[derive(Clone, Copy)]
@@ -108,6 +110,15 @@ fn run(ready: Sender<Result<(), String>>) {
             0,
             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
         );
+        let _flyout = SetWinEventHook(
+            EVENT_OBJECT_SHOW,
+            EVENT_OBJECT_SHOW,
+            None,
+            Some(shown),
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+        );
         let _ = RegisterHotKey(
             None,
             1,
@@ -166,6 +177,20 @@ unsafe extern "system" fn foreground(
         || (object == 0 && child == 0 && window == GetForegroundWindow())
     {
         (HOOK.get().unwrap().send)(Event::Foreground);
+    }
+}
+
+unsafe extern "system" fn shown(
+    _: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
+    _: u32,
+    window: HWND,
+    object: i32,
+    child: i32,
+    _: u32,
+    _: u32,
+) {
+    if object == 0 && child == 0 && native_flyout::is_flyout(window) {
+        (HOOK.get().unwrap().send)(Event::NativeFlyout(window.0 as usize));
     }
 }
 
