@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BERU gesture preview</title>
+<style>
+:root { color-scheme: dark; --ink: #f7f2f8; --quiet: #b9c9d0; --line: rgb(255 255 255 / .13);
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; font-synthesis: none; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #35505c; color: #eef4f6; font-size: 15px; line-height: 1.5; }
+button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid #cdb4ff; outline-offset: 2px; }
+h1, h2, p { margin: 0; }
+.stage { position: sticky; top: 0; z-index: 2; height: 292px; background: #2a424d; overflow: hidden; }
+.notch { position: absolute; left: 50%; top: 0; width: min(430px, 94vw); height: 190px; translate: -50% 0; overflow: hidden;
+  border-radius: 0 0 24px 24px; background: linear-gradient(#000 30%, #2a1d3f); color: var(--ink); text-align: left; padding: 10px 22px; display: block;
+  transition: height .34s cubic-bezier(.2, .9, .25, 1), width .34s cubic-bezier(.2, .9, .25, 1), border-radius .34s; }
+.notch[data-open=false] { width: 190px; height: 9px; border-radius: 0 0 9px 9px; padding-block: 0; }
+.notch[data-open=false][data-peek=true] { height: 40px; border-radius: 0 0 17px 17px; }
+.notch .name { position: absolute; left: 62px; top: 15px; font-size: 14px; font-weight: 650; transition: opacity .15s; }
+.notch .body { position: absolute; inset: 60px 22px 20px; display: grid; grid-template-columns: 88px 1fr; gap: 16px; align-items: center; transition: opacity .2s; }
+.notch[data-open=false] .name, .notch[data-open=false] .body { opacity: 0; }
+.cover { width: 88px; height: 88px; border-radius: 14px; background: linear-gradient(135deg, #2c1a5c, #8a63c9 55%, #f0c3dd); }
+.body strong { display: block; font-size: 16px; } .body small { color: #c9b8dd; font-size: 13px; }
+.bars { display: flex; align-items: end; gap: 4px; height: 20px; margin-top: 9px; }
+.bars i { width: 6px; height: 100%; border-radius: 3px; background: #cdb4ff; transform-origin: bottom; transform: scaleY(.12); }
+.face { overflow: visible; display: block; }
+.small { position: absolute; left: 22px; top: 11px; width: 28px; height: 28px; transition: left .34s cubic-bezier(.2, .9, .25, 1); }
+.notch[data-open=false] .small { left: calc(50% - 14px); top: 7px; }
+.big { position: absolute; left: 50%; bottom: 8px; width: 78px; height: 78px; translate: -50% 0; }
+.now { position: absolute; left: calc(50% + 62px); bottom: 34px; color: var(--quiet); font-size: 14px; }
+main { max-width: 760px; margin: auto; padding: 26px 24px 60px; }
+h1 { font-size: 25px; line-height: 1.2; letter-spacing: -.02em; }
+.lead { margin: 8px 0 20px; color: #d8e4e8; max-width: 60ch; }
+h2 { font-size: 18px; margin: 30px 0 4px; }
+.row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 13px 0; border-top: 1px solid var(--line); }
+.row input { width: 20px; height: 20px; margin: 0; accent-color: #b87aff; }
+.row label b { display: block; } .row label span { color: var(--quiet); font-size: 14px; }
+.go, .pick button { min-height: 36px; padding: 0 15px; border-radius: 10px; background: rgb(255 255 255 / .12); font-weight: 600; font-size: 14px; }
+.go:hover, .pick button:hover { background: rgb(255 255 255 / .2); }
+.pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.pick button[aria-pressed=true] { background: #f7f2f8; color: #1d1426; }
+.setting { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 13px 0; border-top: 1px solid var(--line); }
+.note { color: var(--quiet); font-size: 14px; margin-top: 6px; }
+#picks { margin-top: 8px; padding: 14px 16px; border-radius: 12px; background: rgb(0 0 0 / .2); }
+@media (max-width: 520px) { .row { grid-template-columns: 22px minmax(0, 1fr); } .row > :last-child { grid-column: 2; justify-self: start; } }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <button type="button" class="notch" id="notch" data-open="true" data-peek="false" aria-label="Notch. Click to tap BERU">
+    <span class="name">Media player</span>
+    <span class="body"><span class="cover"></span><span><strong>Sample song</strong><small id="song">Nothing playing</small><span class="bars" id="bars"></span></span></span>
+    <svg class="face small" viewBox="9 10 46 46" aria-hidden="true"></svg>
+  </button>
+  <svg class="face big" viewBox="9 10 46 46" aria-hidden="true"></svg>
+  <span class="now" id="now" role="status"></span>
+</div>
+<main>
+  <h1>Pick BERU's gestures</h1>
+  <p class="lead">Move your cursor around, click the notch, and play each one. The large face is a close-up of the small one in the notch. Uncheck any that you don't want.</p>
+  <div class="setting"><b>Notch</b><div class="pick"><button type="button" id="toggle">Close the notch</button></div></div>
+  <div class="setting"><b>How lively</b><div class="pick" id="amount">
+    <button type="button" data-v=".55">Subtle</button><button type="button" data-v="1" aria-pressed="true">Normal</button><button type="button" data-v="1.5">Playful</button></div></div>
+
+  <h2>Main gestures</h2><div id="main"></div>
+  <h2>Extra ideas</h2><div id="extra"></div>
+
+  <h2>Your picks</h2>
+  <p id="picks" aria-live="polite"></p>
+  <p class="note">The songs here are simulated. In BERU, the movement would follow the sound that your PC is playing. It would also stay still when Windows animation effects are off.</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id)
+const gestures = [
+  { id: 'blink', name: 'Blink', text: 'Every few seconds, with a double blink now and then.' },
+  { id: 'look', name: 'Eyes follow you', text: 'BERU watches your cursor while it is near the notch.' },
+  { id: 'wake', name: 'Wake up', text: 'A quick pop and wide eyes when the notch opens.' },
+  { id: 'tap', name: 'Tap and wink', text: 'A squish and a wink when you click the notch.' },
+  { id: 'music', name: 'Head bob', text: 'Sways to calm songs, nods to a groove, and bounces to loud, bass-heavy ones.' },
+  { id: 'alarm', name: 'Alarm shake', text: 'Shakes with wide eyes while an alarm rings.' },
+  { id: 'peek', name: 'Peek', text: 'Looks out of the closed notch when you hover it, before it opens.', extra: true },
+  { id: 'charge', name: 'Happy hop', text: 'Two small hops when you plug in the charger or a download finishes.', extra: true },
+  { id: 'low', name: 'Tired', text: 'Droops with half-closed eyes when the battery is low.', extra: true },
+  { id: 'sleep', name: 'Doze off', text: 'Eyes close slowly after a minute with nothing happening, and open when you come back.', extra: true },
+]
+const on = Object.fromEntries(gestures.map(({ id }) => [id, true]))
+let amount = 1, song = null, open = true, active = [], nextBlink = performance.now() + 1800
+let look = { x: 0, y: 0 }, eased = { x: 0, y: 0 }, bob = { y: 0, v: 0 }, energy = 0, lastBeat = -1, side = 1, sway = 0
+
+const songs = {
+  calm: { label: 'Calm', bpm: 66, bass: .2, energy: .22 },
+  groovy: { label: 'Groovy', bpm: 104, bass: .6, energy: .55 },
+  hype: { label: 'Hype', bpm: 148, bass: 1, energy: 1 },
+}
+
+const faces = [...document.querySelectorAll('.face')].map((svg, i) => {
+  svg.innerHTML = `<defs><linearGradient id="g${i}" x1="24%" y1="0" x2="76%" y2="100%"><stop stop-color="#B87AFF"/><stop offset="1" stop-color="#7631D3"/></linearGradient></defs>
+    <g><path d="M13 30 20 32 22 13 30 24H34L42 13 44 32 51 30 49 42Q44 52 32 53 20 52 15 42Z" fill="url(#g${i})" stroke="#7435C7" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="M19 34 29 37 28 43Q21 44 19 34Z" fill="#FBF5FF"/><path d="M45 34 35 37 36 43Q43 44 45 34Z" fill="#FBF5FF"/></g>`
+  const [head, left, right] = [svg.querySelector('g'), ...svg.querySelectorAll('path[fill="#FBF5FF"]')]
+  return { svg, head, left, right }
+})
+$('bars').innerHTML = '<i></i>'.repeat(8)
+const bars = [...$('bars').children]
+
+const pulse = (t, start, end) => t < start || t > end ? 0 : Math.sin((t - start) / (end - start) * Math.PI)
+const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t) }
+const settle = (t) => Math.exp(-5 * t) * Math.sin(t * 17)
+
+// Each gesture changes the pose for a set time. p: x, y, turn, wide, tall, left and right eye.
+const moves = {
+  blink: [170, (t, p) => { const shut = 1 - pulse(t, 0, 1) * .94; p.left *= shut; p.right *= shut }],
+  wake: [900, (t, p) => {
+    const pop = settle(t) * amount
+    p.tall += pop * .3; p.wide -= pop * .2; p.y -= pop * 5
+    const lids = t < .16 ? .1 + t * 5.6 : 1 + pulse(t, .16, .75) * .24
+    p.left *= lids; p.right *= lids }],
+  tap: [620, (t, p) => {
+    const squash = settle(t) * amount
+    p.tall -= squash * .32; p.wide += squash * .24; p.y += squash * 4; p.turn += pulse(t, .05, .9) * 7 * amount
+    p.right *= 1 - smooth(t / .15) * (1 - smooth((t - .65) / .3)) * .92 }],
+  alarm: [1800, (t, p) => {
+    const strength = Math.min(1, t * 8) * (1 - smooth((t - .82) / .18))
+    p.turn += Math.sin(t * 74) * 11 * strength * amount; p.x += Math.sin(t * 74 + 1) * 1.6 * strength * amount
+    p.left *= 1 + .22 * strength; p.right *= 1 + .22 * strength }],
+  charge: [950, (t, p) => {
+    const hop = pulse(t, .02, .42) + pulse(t, .48, .8) * .6
+    const land = pulse(t, .4, .5) + pulse(t, .78, .92) * .6
+    p.y -= hop * 7 * amount; p.tall += (hop * .07 - land * .16) * amount; p.wide += (land * .12 - hop * .04) * amount
+    p.left *= 1 - hop * .55; p.right *= 1 - hop * .55 }],
+  low: [3200, (t, p) => {
+    const droop = smooth(t / .22) * (1 - smooth((t - .86) / .14))
+    p.y += droop * 2.6 * amount; p.turn += droop * -6 * amount; p.tall -= droop * .07 * amount
+    const lids = 1 - droop * (.55 + pulse(t, .45, .7) * .35); p.left *= lids; p.right *= lids }],
+  sleep: [4200, (t, p) => {
+    const asleep = smooth(t / .3) * (1 - smooth((t - .88) / .05))
+    p.left *= 1 - asleep * .93; p.right *= 1 - asleep * .93
+    p.y += asleep * (1.4 + Math.sin(t * 19) * .9) * amount; p.turn += asleep * 4 * amount }],
+}
+const names = Object.fromEntries(gestures.map(({ id, name }) => [id, name]))
+let caption
+function play(id, tell = true) {
+  active = active.filter((move) => move.id === 'blink' && id === 'blink' ? false : id === 'blink' || move.id === 'blink')
+  active.push({ id, start: performance.now() })
+  if (id !== 'blink') nextBlink = performance.now() + moves[id][0] + 900
+  if (tell) { $('now').textContent = names[id]; clearTimeout(caption); caption = setTimeout(() => { $('now').textContent = '' }, moves[id][0] + 500) }
+}
+
+function setOpen(value) {
+  open = value
+  $('notch').dataset.open = open
+  $('notch').dataset.peek = false
+  $('toggle').textContent = open ? 'Close the notch' : 'Open the notch'
+  $('notch').setAttribute('aria-label', open ? 'Notch. Click to tap BERU' : 'Closed notch. Click to open')
+  if (open && on.wake) play('wake')
+}
+
+function frame(now) {
+  const p = { x: 0, y: 0, turn: 0, wide: 1, tall: 1, left: 1, right: 1 }
+  if (on.blink && now > nextBlink) {
+    play('blink', false)
+    nextBlink = now + (Math.random() < .18 ? 260 : 2600 + Math.random() * 3200)
+  }
+  // Music: the bass pushes a spring on every beat, and overall energy decides how far it moves.
+  const track = songs[song]
+  energy += ((track?.energy ?? 0) - energy) * .03
+  const beatAt = track ? now / 60000 * track.bpm : 0
+  const beat = Math.floor(beatAt)
+  const hit = track ? Math.exp(-(beatAt - beat) * 5) * track.bass : 0
+  if (track && on.music) {
+    if (beat !== lastBeat) { lastBeat = beat; side = -side; bob.v += track.bass * (track.energy > .8 ? 1.5 : 1.05) }
+    sway += ((song === 'calm' ? Math.sin(beatAt * Math.PI / 2) * 5 : side * (song === 'hype' ? 3 : 6.5)) - sway) * (song === 'calm' ? .05 : .13)
+  } else sway *= .9
+  bob.v += -bob.y * .055; bob.v *= .84; bob.y += bob.v
+  p.y += bob.y * amount * .95; p.tall -= bob.y * .022 * amount; p.wide += bob.y * .014 * amount
+  p.turn += sway * amount
+  if (song === 'calm' && on.music) { p.left *= .72; p.right *= .72 }
+  bars.forEach((bar, i) => bar.style.transform = `scaleY(${Math.max(.12, Math.min(1, track ? (i < 3 ? hit : energy * (.45 + .4 * Math.sin(now / (90 + i * 23) + i)))  : 0))})`)
+
+  active = active.filter((move) => now - move.start < moves[move.id][0])
+  for (const move of active) moves[move.id][1]((now - move.start) / moves[move.id][0], p)
+
+  const target = on.look ? look : { x: 0, y: 0 }
+  eased.x += (target.x - eased.x) * .16; eased.y += (target.y - eased.y) * .16
+  for (const face of faces) {
+    face.head.setAttribute('transform', `translate(${32 + p.x} ${50 + p.y}) rotate(${p.turn}) scale(${p.wide} ${p.tall}) translate(-32 -50)`)
+    face.left.setAttribute('transform', `translate(${24 + eased.x} ${39 + eased.y}) scale(1 ${Math.max(.06, p.left)}) translate(-24 -39)`)
+    face.right.setAttribute('transform', `translate(${40 + eased.x} ${39 + eased.y}) scale(1 ${Math.max(.06, p.right)}) translate(-40 -39)`)
+  }
+  requestAnimationFrame(frame)
+}
+
+function summary() {
+  const chosen = gestures.filter(({ id }) => on[id]).map(({ name }) => name)
+  const strength = document.querySelector('#amount [aria-pressed=true]').textContent
+  $('picks').textContent = chosen.length ? `${strength}: ${chosen.join(', ')}` : 'None selected'
+}
+
+function setSong(id) {
+  song = song === id ? null : id
+  document.querySelectorAll('[data-song]').forEach((button) => button.setAttribute('aria-pressed', button.dataset.song === song))
+  $('song').textContent = song ? songs[song].label + ' · ' + songs[song].bpm + ' BPM' : 'Nothing playing'
+}
+
+for (const { id, name, text, extra } of gestures) {
+  const row = document.createElement('div')
+  row.className = 'row'
+  row.innerHTML = `<input type="checkbox" id="c-${id}" checked><label for="c-${id}"><b>${name}</b><span>${text}</span></label>`
+  const side = document.createElement('div')
+  if (id === 'music') {
+    side.className = 'pick'
+    side.innerHTML = Object.entries(songs).map(([key, { label }]) => `<button type="button" data-song="${key}" aria-pressed="false">${label}</button>`).join('')
+    side.onclick = ({ target }) => { if (target.dataset.song) setSong(target.dataset.song) }
+  } else if (id === 'look') {
+    side.className = 'note'; side.textContent = 'Move your cursor'
+  } else {
+    side.innerHTML = `<button type="button" class="go" aria-label="Play ${name}">Play</button>`
+    side.firstChild.onclick = () => {
+      if (id === 'peek') { setOpen(false); setTimeout(() => peek(true), 450); setTimeout(() => peek(false), 2600) }
+      else if (id === 'wake' && !open) { setOpen(true); if (!on.wake) play('wake') }
+      else play(id)
+    }
+  }
+  row.append(side)
+  row.querySelector('input').onchange = ({ target }) => { on[id] = target.checked; summary() }
+  $(extra ? 'extra' : 'main').append(row)
+}
+function peek(value) { if (!open) { $('notch').dataset.peek = value; if (value) play('blink', false) } }
+
+$('amount').onclick = ({ target }) => {
+  if (!target.dataset.v) return
+  amount = Number(target.dataset.v)
+  for (const button of $('amount').children) button.setAttribute('aria-pressed', button === target)
+  summary(); play('tap', false)
+}
+$('toggle').onclick = () => setOpen(!open)
+$('notch').onclick = () => open ? on.tap && play('tap') : setOpen(true)
+$('notch').onpointerenter = () => { if (on.peek) peek(true) }
+$('notch').onpointerleave = () => peek(false)
+addEventListener('pointermove', ({ clientX, clientY }) => {
+  const box = faces[1].svg.getBoundingClientRect()
+  const x = clientX - box.left - box.width / 2, y = clientY - box.top - box.height / 2
+  const reach = Math.hypot(x, y) || 1, strength = Math.min(1, reach / 120)
+  look = { x: x / reach * 2.6 * strength, y: y / reach * 2 * strength }
+})
+document.documentElement.onpointerleave = () => { look = { x: 0, y: 0 } }
+summary()
+requestAnimationFrame(frame)
+</script>
+</body>
+</html>

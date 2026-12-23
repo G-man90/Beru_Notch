@@ -24,6 +24,8 @@ use windows::Win32::{
 pub enum Event {
     Edge(bool),
     Panel(bool),
+    /// The cursor is over the closed notch, where a click opens it.
+    Near(bool),
     GlowClick,
     /// A click on the ringing alarm: true for Snooze, false for Stop.
     AlarmButton(bool),
@@ -55,7 +57,7 @@ pub struct HitRegions {
 struct Hook {
     regions: Arc<Mutex<HitRegions>>,
     send: Box<dyn Fn(Event) + Send + Sync>,
-    hits: Mutex<(bool, bool)>,
+    hits: Mutex<(bool, bool, bool)>,
 }
 
 static HOOK: OnceLock<Hook> = OnceLock::new();
@@ -260,6 +262,10 @@ unsafe extern "system" fn mouse(code: i32, message: WPARAM, data: LPARAM) -> LRE
         if hits.1 != panel {
             hits.1 = panel;
             (hook.send)(Event::Panel(panel));
+        }
+        if hits.2 != glow {
+            hits.2 = glow;
+            (hook.send)(Event::Near(glow));
         }
         if let Some([true, snooze, stop]) = alarm {
             if message.0 as u32 == WM_LBUTTONDOWN {

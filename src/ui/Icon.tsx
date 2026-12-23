@@ -32,6 +32,7 @@ const paths = {
   clipboard: 'M9 5H5v16h14V5h-4M9 3h6v4H9z',
   timer: 'M9 3h6m-3 5v5l3 2m5-2a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',
   face: 'M3 11l3 1L7 3l4 5h2l4-5 1 9 3-1-1 6q-3 4-8 4-5 0-8-4Zm4 1 3 1.2m7-1.2-3 1.2',
+  spark: 'M10 4l1.8 5.2L17 11l-5.2 1.8L10 18l-1.8-5.2L3 11l5.2-1.8Zm8 10v6m-3-3h6',
   bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2Zm4 5h4',
   mixer: 'M6 4v7m0 4v5M12 4v3m0 4v9M18 4v9m0 4v3M4 13h4m2-4h4m2 6h4',
   arrow: 'M5 12h13m-5-5 5 5-5 5',

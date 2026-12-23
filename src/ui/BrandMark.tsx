@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useState, type CSSProperties, type Ref } from 'react'
 import type { Config, Track } from '../ipc'
 import { useShell } from '../store/shell'
 
@@ -58,7 +58,7 @@ function mainColor(config: Config, track: Track, accent: string | null, musicCol
   return accent ?? (config.glowMode === 'music' ? musicColor : null) ?? track.albumColor ?? config.glowColor
 }
 
-export function BrandMark({ label }: { label?: string }) {
+export function BrandMark({ label, ref }: { label?: string; ref?: Ref<SVGSVGElement> }) {
   const id = useId()
   const { config, track, accent, musicColor } = useShell()
   const style = config.iconStyle
@@ -70,13 +70,16 @@ export function BrandMark({ label }: { label?: string }) {
         : style === 'music_gradient' && track.title ? cover ?? (track.albumColor ? [track.albumColor, track.albumColor] : original)
           : original
   return (
-    <svg className="brand-mark" viewBox="9 10 46 46" role={label ? 'img' : undefined} aria-label={label} aria-hidden={!label}
+    <svg ref={ref} className="brand-mark" viewBox="9 10 46 46" role={label ? 'img' : undefined} aria-label={label} aria-hidden={!label}
       data-tone={pair === original ? undefined : pair[0] === pair[1] ? 'single' : 'pair'}
       style={{ '--face': pair[0], '--face-to': pair[1] } as CSSProperties}>
       <defs><linearGradient id={id} x1="24%" y1="0%" x2="76%" y2="100%"><stop /><stop offset="1" /></linearGradient></defs>
-      <path className="face" d="M13 30 20 32 22 13 30 24H34L42 13 44 32 51 30 49 42Q44 52 32 53 20 52 15 42Z"
-        fill={`url(#${id})`} strokeWidth="1.3" strokeLinejoin="round" />
-      <path className="eyes" d="M19 34 29 37 28 43Q21 44 19 34ZM45 34 35 37 36 43Q43 44 45 34Z" />
+      <g>
+        <path className="face" d="M13 30 20 32 22 13 30 24H34L42 13 44 32 51 30 49 42Q44 52 32 53 20 52 15 42Z"
+          fill={`url(#${id})`} strokeWidth="1.3" strokeLinejoin="round" />
+        <path className="eyes" d="M19 34 29 37 28 43Q21 44 19 34Z" />
+        <path className="eyes" d="M45 34 35 37 36 43Q43 44 45 34Z" />
+      </g>
     </svg>
   )
 }

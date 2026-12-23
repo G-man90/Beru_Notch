@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'framer-motion'
 import { ipc, moduleNames, native, type Action, type BatteryStatus, type ModuleId } from '../ipc'
 import { report, useShell } from '../store/shell'
-import { BrandMark } from './BrandMark'
+import { LiveFace, tapped, usePanelGestures } from './LiveFace'
 import { Icon, IconButton, type IconName } from './Icon'
 import { MediaView, MiniMedia } from '../features/media/Media'
 import { Audio } from '../features/audio/Audio'
@@ -72,6 +72,7 @@ function PanelContents({ expanded }: { expanded: boolean }) {
     : track.title ? track.albumColor ?? accent ?? config.glowColor : '#6d5a86')
   const reduced = useReducedMotion()
   const stats = useStats()
+  usePanelGestures(expanded, stats?.battery)
   const [view, setView] = useState<ModuleId>('media')
   const [peek, setPeek] = useState<ModuleId>()
   const active = modules.filter(({ enabled }) => enabled)
@@ -180,9 +181,10 @@ function PanelContents({ expanded }: { expanded: boolean }) {
         ? { duration: .29, times: [0, .51, .73, 1], ease: ['easeOut', 'easeInOut', 'easeOut'] }
         : { duration: .14, ease: 'easeOut' }}>
       <main className={'notch ' + (expanded ? 'dashboard' : 'mini')} data-view={expanded ? selected : undefined} ref={panel}
+        onClick={(event) => tapped(event.target)}
         style={{ '--art': art } as CSSProperties}>
         <header className="notch-head">
-          <BrandMark label="BERU" />
+          <LiveFace label="BERU" />
           {expanded && <h1 className="notch-title" data-peek={peek !== undefined && peek !== selected}>
             {peek ?? selected ? moduleNames[(peek ?? selected)!] : 'BERU'}</h1>}
           <div className="head-actions">

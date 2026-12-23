@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { moduleNames, type ModuleId, type Track } from '../../ipc'
 import { useShell } from '../../store/shell'
-import { BrandMark } from '../../ui/BrandMark'
+import { LiveFace } from '../../ui/LiveFace'
 import { Icon, IconButton, type IconName } from '../../ui/Icon'
 import { currentPosition, mediaAction } from './playback'
 import { Seek } from './Seek'
@@ -75,7 +75,7 @@ export function MediaView({ enabled, open }: { enabled: ModuleId[]; open: (id: M
     return (
       <section aria-label="Media controls">
         <div className="quiet">
-          <BrandMark />
+          <LiveFace />
           <div><h2>Nothing playing</h2><p>Start a song in Spotify, a browser or any media app and it shows up here.</p></div>
         </div>
         {jumps.length > 0 && <div className="jumps">

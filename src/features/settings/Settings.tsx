@@ -5,12 +5,14 @@ import { BrandMark } from '../../ui/BrandMark'
 import { Icon, type IconName } from '../../ui/Icon'
 import { moduleIcons } from '../../ui/Panel'
 import { ColorPicker } from './ColorPicker'
+import { Gestures } from './Gestures'
 
 const pages = [
   { id: 'notch', label: 'Notch', detail: 'Position, size, and hover behavior', icon: 'expand' },
   { id: 'appearance', label: 'Appearance', detail: 'Theme, backgrounds, and accents', icon: 'monitor' },
   { id: 'glow', label: 'Audio glow', detail: 'Color, response, and glow shape', icon: 'sun' },
   { id: 'icon', label: 'Icon', detail: "The colors of BERU's face", icon: 'face' },
+  { id: 'gestures', label: 'Gestures', detail: 'How BERU moves and reacts', icon: 'spark' },
   { id: 'modules', label: 'Modules', detail: 'Choose which pages to show and in what order', icon: 'grid' },
 ] as const satisfies readonly { id: string; label: string; detail: string; icon: IconName }[]
 
@@ -282,7 +284,7 @@ export function Settings() {
       <header className="settings-head"><div><h1>{page.label}</h1><p>{page.detail}</p></div></header>
       {error && <p className="error" role="alert">{error}</p>}
 
-      <NotchPreview config={config} track={track} page={page.id} />
+      {page.id === 'gestures' ? <Gestures config={config} change={change} /> : <NotchPreview config={config} track={track} page={page.id} />}
 
       <section className="settings-card" hidden={page.id !== 'appearance'}>
         <h2>Panel appearance</h2>

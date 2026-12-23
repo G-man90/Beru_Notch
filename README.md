@@ -39,11 +39,12 @@ The NSIS installer is generated under `src-tauri/target/release/bundle/nsis`. Re
 - Battery alerts appear when you plug in, and once each when the battery falls to 20% and 10%. Turn them off in **Settings > Notch**.
 - The closed notch shows browser downloads that save to your Windows Downloads folder, with the amount and speed. It cannot show a percentage, because the unfinished file does not state its full size. Very short downloads can finish before BERU sees them.
 - **Settings > Icon** sets the color of BERU's face: the original purple, the main color of your color mode, one or two colors that you pick, or two colors from the album cover. The tray and app icons stay purple.
+- **Settings > Gestures** controls how BERU moves: blinking, watching your cursor, dancing to the music, and more. Choose how lively the gestures are, turn single ones off, or turn them all off. BERU stays still when animation effects are off in Windows.
 - BERU moves back to the top center when the screen resolution or scaling changes.
 
 ## Configuration and source
 
-The sidebar in Settings separates Notch, Appearance, Audio glow, and Modules. Changes are previewed and saved as you make them. The live settings window saves `%APPDATA%\com.felix.notch\settings.json`. Clipboard history is stored under `%LOCALAPPDATA%\com.felix.notch\clipboard`. Change themes and module order in Settings.
+The sidebar in Settings separates Notch, Appearance, Audio glow, Icon, Gestures, and Modules. Changes are previewed and saved as you make them. The live settings window saves `%APPDATA%\com.felix.notch\settings.json`. Clipboard history is stored under `%LOCALAPPDATA%\com.felix.notch\clipboard`. Change themes and module order in Settings.
 
 `src-tauri/src` owns the Windows hooks, media, overlay, audio, stats, Bluetooth, clipboard, downloads, battery alerts, and quick alarm. `src/ipc.ts` is the typed frontend interface. The React views live in `src/features`, `src/ui`, and `src/theme`. BERU loads the notch window at startup and keeps it hidden between uses.
 

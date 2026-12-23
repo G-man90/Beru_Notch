@@ -390,3 +390,15 @@ input[type=file] { display: block; margin-top: 5px; max-width: 100%; color: var(
 .settings-preview .preview-track { margin-top: 5px; padding: 0; background: none; }
 .settings-preview .preview-seek { background: linear-gradient(90deg, var(--live) 37%, var(--well-2) 37%); }
 @media (prefers-reduced-motion: reduce) { :is(.notch, .settings-preview), .notch * { transition: none; animation: none; } }
+.notch-head .brand-mark, .quiet .brand-mark { overflow: visible; }
+.icon-setting:has(.gesture-stage) { grid-template-columns: 112px minmax(0, 1fr); }
+.gesture-stage { display: grid; place-items: center; width: 112px; height: 104px; overflow: hidden; }
+.gesture-stage .brand-mark { overflow: visible; }
+.lively { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lively span { margin-right: auto; font-size: 13px; }
+.lively [aria-pressed=true] { background: var(--accent); color: #17131a; }
+.gesture-list { margin-top: 10px; }
+.gesture { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 14px; padding: 9px 0; border-top: 1px solid var(--line); }
+.settings-card .gesture label { margin: 0; }
+.gesture label strong { display: block; font-weight: 600; }
+.gesture label span, .gesture small { color: var(--muted); font-size: 12px; }

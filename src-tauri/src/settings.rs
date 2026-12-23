@@ -43,6 +43,29 @@ pub enum IconStyle {
     MusicGradient,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gesture {
+    Blink,
+    Look,
+    Wake,
+    Tap,
+    Music,
+    Alarm,
+    Peek,
+    Charge,
+    Low,
+    Sleep,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GestureStrength {
+    Subtle,
+    Normal,
+    Playful,
+}
+
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Theme {
@@ -121,6 +144,10 @@ pub struct Config {
     pub icon_style: IconStyle,
     pub icon_color: String,
     pub icon_to: String,
+    pub gestures_enabled: bool,
+    pub gesture_strength: GestureStrength,
+    /// Only the gestures that are turned off, so new ones start on.
+    pub gestures_off: Vec<Gesture>,
 }
 
 impl Default for Config {
@@ -172,6 +199,9 @@ impl Default for Config {
             icon_style: IconStyle::Default,
             icon_color: "#ff9569".into(),
             icon_to: "#b797ff".into(),
+            gestures_enabled: true,
+            gesture_strength: GestureStrength::Normal,
+            gestures_off: Vec::new(),
         }
     }
 }
@@ -231,6 +261,17 @@ impl Config {
             .any(|setting| setting.id == module && setting.enabled)
     }
 
+    /// How far BERU moves for a gesture, or nothing when it is turned off.
+    pub fn gesture(&self, gesture: Gesture) -> Option<f32> {
+        (self.gestures_enabled && !self.gestures_off.contains(&gesture)).then_some(
+            match self.gesture_strength {
+                GestureStrength::Subtle => 0.55,
+                GestureStrength::Normal => 1.0,
+                GestureStrength::Playful => 1.5,
+            },
+        )
+    }
+
     fn normalize(&mut self) {
         self.hover_width = self.hover_width.clamp(50, 600);
         self.dwell_ms = self.dwell_ms.clamp(60, 1200);
@@ -263,6 +304,13 @@ impl Config {
             }
         }
         self.modules = modules;
+        let mut off = Vec::new();
+        for gesture in self.gestures_off.drain(..) {
+            if !off.contains(&gesture) {
+                off.push(gesture);
+            }
+        }
+        self.gestures_off = off;
         self.intensity = self.intensity.clamp(0.05, 1.5);
         self.spread = self.spread.clamp(0.5, 1.6);
         self.glow_blur = self.glow_blur.clamp(0.0, 1.4);
@@ -302,6 +350,9 @@ mod tests {
         assert_eq!(value.icon_style, IconStyle::Default);
         value.icon_style = IconStyle::MusicGradient;
         value.icon_color = "red".into();
+        assert_eq!(value.gesture(Gesture::Peek), Some(1.0));
+        value.gestures_off = vec![Gesture::Peek, Gesture::Peek];
+        value.gesture_strength = GestureStrength::Playful;
         value.glow_color = "#de5414".into();
         settings.save(value).unwrap();
         let reloaded = Settings::load(directory.clone()).get();
@@ -309,6 +360,9 @@ mod tests {
         assert_eq!(reloaded.glow_color, "#de5414");
         assert_eq!(reloaded.icon_style, IconStyle::MusicGradient);
         assert_eq!(reloaded.icon_color, "#ff9569");
+        assert_eq!(reloaded.gestures_off, [Gesture::Peek]);
+        assert_eq!(reloaded.gesture(Gesture::Peek), None);
+        assert_eq!(reloaded.gesture(Gesture::Tap), Some(1.5));
         fs::write(&path, br#"{"modules":[{"id":"focus","enabled":false}]}"#).unwrap();
         let older = Settings::load(directory.clone()).get();
         assert!(!older.has(Module::Alarm) && older.has(Module::Media));

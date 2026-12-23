@@ -1,16 +1,20 @@
 use super::*;
 use crate::downloads::amount;
+use face::Pose;
 
 const TAB_HEIGHT: f32 = 28.0;
 const MUTED: Rgb = [0.74, 0.70, 0.75];
 const WHITE: Rgb = [0.99, 0.99, 1.0];
-const BLACK: Rgb = [0.018, 0.015, 0.023];
+pub(super) const BLACK: Rgb = [0.018, 0.015, 0.023];
 const GREEN: Rgb = [0.333, 0.788, 0.533];
 const RED: Rgb = [1.0, 0.43, 0.43];
 
 const SNOOZE: (f32, f32) = (164.0, 256.0);
 const STOP: (f32, f32) = (262.0, 318.0);
 const BUTTONS: (f32, f32) = (16.5, 48.5);
+
+/// The middle of BERU's face in an alert.
+const FACE: (f32, f32) = (41.0, 24.5);
 
 /// The width of the tab under the screen edge, if there is anything to put in it.
 pub(super) fn tab_width(alarm: bool, download: bool) -> Option<f32> {
@@ -47,7 +51,7 @@ pub fn alarm_hits(bounds: RECT, scale: f64) -> [RECT; 3] {
     ]
 }
 
-fn on_screen(bounds: RECT, scale: f64, x: (f32, f32), y: (f32, f32)) -> RECT {
+pub(super) fn on_screen(bounds: RECT, scale: f64, x: (f32, f32), y: (f32, f32)) -> RECT {
     let center = bounds.left + (bounds.right - bounds.left) / 2;
     let pixels = |length: f32| (f64::from(length) * scale).round() as i32;
     RECT {
@@ -120,11 +124,13 @@ impl Surface {
         self.text(detail, &self.detail, rect(64.0, 25.0, right, 42.0), MUTED);
     }
 
-    pub(super) unsafe fn downloaded_alert(&self, name: &str) {
+    pub(super) unsafe fn downloaded_alert(&self, name: &str, frame: &Frame<'_>, elapsed: f32) {
+        self.pleased_face(frame, elapsed);
+        let (x, y) = (288.0, 24.0);
         self.brush.SetColor(&rgba(GREEN, 1.0));
         self.target.DrawEllipse(
             &D2D1_ELLIPSE {
-                point: point(43.0, 24.0),
+                point: point(x, y),
                 radiusX: 9.5,
                 radiusY: 9.5,
             },
@@ -132,20 +138,21 @@ impl Surface {
             1.6,
             None,
         );
-        self.lines(&[(38.8, 24.2), (41.8, 27.2), (47.4, 20.8)]);
-        self.message("Download finished", name, 310.0);
+        self.lines(&[(x - 4.2, y + 0.2), (x - 1.2, y + 3.2), (x + 4.4, y - 3.2)]);
+        self.message("Download finished", name, 270.0);
     }
 
     /// `elapsed` is the time in seconds since the alert appeared.
-    pub(super) unsafe fn power_alert(&self, low: bool, level: u8, elapsed: f32) {
-        let settle = (-3.2 * elapsed).exp();
-        // BERU hops when power arrives and slumps when it runs out.
-        let offset = if low {
-            2.5 * (1.0 - settle)
+    pub(super) unsafe fn power_alert(&self, low: bool, level: u8, frame: &Frame<'_>, elapsed: f32) {
+        if low {
+            let mut pose = Pose::default();
+            if let Some(amount) = frame.gesture(Gesture::Low) {
+                pose.tire(elapsed, amount);
+            }
+            self.face(frame, FACE, 0.66, pose);
         } else {
-            -7.0 * (elapsed * 9.0).sin().abs() * settle
-        };
-        self.head(offset, low, elapsed);
+            self.pleased_face(frame, elapsed);
+        }
 
         let (title, detail, color) = if low {
             ("Battery low", format!("{level}% left. Plug in soon."), RED)
@@ -194,47 +201,49 @@ impl Surface {
         }
     }
 
-    unsafe fn head(&self, offset: f32, sleepy: bool, elapsed: f32) {
-        let scale = 0.66;
-        self.target.SetTransform(&Matrix3x2 {
-            M11: scale,
-            M12: 0.0,
-            M21: 0.0,
-            M22: scale,
-            M31: 41.0 - 32.0 * scale,
-            M32: 24.5 - 33.0 * scale + offset,
-        });
-        self.brush.SetColor(&rgba([0.594, 0.333, 0.914], 1.0));
-        self.target
-            .FillGeometry(&self.head_shape, &self.brush, None);
-        // One blink shortly after BERU appears.
-        let blink = ((elapsed - 1.6).abs() / 0.09).min(1.0);
-        let open = if sleepy { 0.3 } else { blink.max(0.12) };
-        self.brush.SetColor(&rgba([0.984, 0.96, 1.0], 1.0));
-        for (x, tilt) in [(24.0, 1.0), (40.0, -1.0)] {
-            for step in 0..9 {
-                let across = step as f32 - 4.0;
-                let height = (5.2 - across.abs() * 0.55) * open;
-                let y = 39.0 + across * 0.32 * tilt;
-                self.target.DrawLine(
-                    point(x + across * 1.15, y - height / 2.0),
-                    point(x + across * 1.15, y + height / 2.0 + 0.4),
-                    &self.brush,
-                    1.4,
-                    None,
-                );
-            }
+    unsafe fn pleased_face(&self, frame: &Frame<'_>, elapsed: f32) {
+        let mut pose = Pose::default();
+        if let Some(amount) = frame.gesture(Gesture::Charge) {
+            pose.hop(elapsed, amount);
         }
-        self.target.SetTransform(&Matrix3x2::identity());
+        if frame.gesture(Gesture::Blink).is_some() {
+            pose.blink(elapsed, 1.6);
+        }
+        self.face(frame, FACE, 0.66, pose);
     }
 
-    pub(super) unsafe fn ringing(&self, label: &str, phase: f32, accent: Rgb) {
+    pub(super) unsafe fn ringing(&self, label: &str, frame: &Frame<'_>) {
         self.rounded(
             rect(PILL_INSET, -24.0, WIDTH - PILL_INSET, PILL_HEIGHT),
             24.0,
             BLACK,
             0.99,
         );
+        if let Some(amount) = frame.gesture(Gesture::Alarm) {
+            let mut pose = Pose::default();
+            pose.shake(frame.phase, amount);
+            self.face(frame, (33.0, 32.0), 0.7, pose);
+        } else {
+            self.bell(frame.phase, frame.accent());
+        }
+        self.text(
+            "Time's up",
+            &self.title,
+            rect(54.0, 13.0, 160.0, 33.0),
+            WHITE,
+        );
+        self.text(label, &self.detail, rect(54.0, 33.0, 158.0, 50.0), MUTED);
+        for (span, name, fill, alpha, ink) in [
+            (SNOOZE, "Snooze 5 min", WHITE, 0.15, WHITE),
+            (STOP, "Stop", WHITE, 1.0, [0.08, 0.06, 0.10]),
+        ] {
+            let area = rect(span.0, BUTTONS.0, span.1, BUTTONS.1);
+            self.rounded(area, 11.0, fill, alpha);
+            self.text(name, &self.button, area, ink);
+        }
+    }
+
+    unsafe fn bell(&self, phase: f32, accent: Rgb) {
         let beat = phase % 1.1;
         let swing = if beat < 0.6 {
             (beat / 0.6 * std::f32::consts::TAU * 2.0).sin() * 0.26
@@ -264,21 +273,6 @@ impl Surface {
         ]));
         self.lines(&bell(&[(0.0, 0.0), (0.0, -2.2)]));
         self.lines(&bell(&[(-2.0, 16.6), (2.0, 16.6)]));
-        self.text(
-            "Time's up",
-            &self.title,
-            rect(54.0, 13.0, 160.0, 33.0),
-            WHITE,
-        );
-        self.text(label, &self.detail, rect(54.0, 33.0, 158.0, 50.0), MUTED);
-        for (span, name, fill, alpha, ink) in [
-            (SNOOZE, "Snooze 5 min", WHITE, 0.15, WHITE),
-            (STOP, "Stop", WHITE, 1.0, [0.08, 0.06, 0.10]),
-        ] {
-            let area = rect(span.0, BUTTONS.0, span.1, BUTTONS.1);
-            self.rounded(area, 11.0, fill, alpha);
-            self.text(name, &self.button, area, ink);
-        }
     }
 
     /// The countdown and download shown while BERU is closed.
@@ -419,10 +413,12 @@ mod tests {
             phase: 0.1,
             pill: None,
             hud: None,
-            downloaded: "",
+            downloaded: &download.name,
             alarm: None,
             ringing: None,
             download: None,
+            peek: None,
+            moving: true,
         };
         unsafe {
             let shot = |draw: &dyn Fn()| {
@@ -439,13 +435,19 @@ mod tests {
             shot(&|| surface.tab(&frame, accent).unwrap());
             frame.alarm = None;
             shot(&|| surface.tab(&frame, accent).unwrap());
-            shot(&|| surface.ringing("30 min alarm", 0.08, accent));
+            shot(&|| surface.ringing("30 min alarm", &frame));
+            frame.peek = Some(Peek {
+                out: 1.0,
+                elapsed: 0.1,
+                look: (2.0, 1.0),
+            });
+            shot(&|| surface.peek(&frame, frame.peek.unwrap()));
             for (low, level, time) in [(false, 84, 0.12), (false, 84, 1.2), (true, 12, 1.2)] {
                 let kind = HudKind::Power { low };
-                shot(&|| surface.hud(Hud { kind, level }, time, ""));
+                shot(&|| surface.hud(Hud { kind, level }, time, &frame));
             }
             let kind = HudKind::Downloaded;
-            shot(&|| surface.hud(Hud { kind, level: 0 }, 1.0, &download.name));
+            shot(&|| surface.hud(Hud { kind, level: 0 }, 1.0, &frame));
         }
     }
 }

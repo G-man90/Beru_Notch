@@ -5,7 +5,7 @@ use crate::{
     downloads::Progress,
     loopback::Signal,
     media::Track,
-    settings::{Config, GlowStyle},
+    settings::{Config, Gesture, GlowMode, GlowStyle},
 };
 use std::{ffi::c_void, mem::size_of, ptr, sync::Arc};
 use windows::{
@@ -25,9 +25,11 @@ use windows::{
 };
 
 mod alerts;
+mod face;
 mod patterns;
 
 pub use alerts::{alarm_hits, tab_hit};
+pub use face::peek_hit;
 
 const WIDTH: f32 = 340.0;
 const HEIGHT: f32 = 74.0;
@@ -177,16 +179,26 @@ impl Overlay {
             surface.target.BeginDraw();
             surface.target.Clear(Some(&rgba([0.0; 3], 0.0)));
             if let Some((hud, opacity, elapsed)) = frame.hud {
-                surface.hud(hud, elapsed, frame.downloaded);
+                surface.hud(hud, elapsed, &frame);
                 surface.present(self.hwnd, bounds, opacity)?;
             } else if let Some(label) = frame.ringing {
-                surface.ringing(label, frame.phase, frame.accent());
+                surface.ringing(label, &frame);
                 surface.present(self.hwnd, bounds, 1.0)?;
             } else if let Some(opacity) = frame.pill {
                 surface.pill(frame.track, frame.signal, frame.accent());
                 surface.present(self.hwnd, bounds, opacity)?;
             } else {
-                surface.glow(&frame);
+                // The slim bar stays lit along the edge above BERU. Taller glows go behind.
+                let behind = frame.track.playing;
+                if behind {
+                    surface.glow(&frame);
+                }
+                if let Some(peek) = frame.peek {
+                    surface.peek(&frame, peek);
+                }
+                if !behind {
+                    surface.glow(&frame);
+                }
                 surface.tab(&frame, frame.accent())?;
                 surface.present(self.hwnd, bounds, 1.0)?;
             }
@@ -222,9 +234,26 @@ pub struct Frame<'a> {
     pub alarm: Option<(u64, bool)>,
     pub ringing: Option<&'a str>,
     pub download: Option<&'a Progress>,
+    pub peek: Option<Peek>,
+    /// False when animation effects are off in Windows.
+    pub moving: bool,
+}
+
+/// BERU looking out of the closed notch.
+#[derive(Clone, Copy)]
+pub struct Peek {
+    /// How far BERU is out, from 0 to 1.
+    pub out: f32,
+    pub elapsed: f32,
+    /// Where the eyes point.
+    pub look: (f32, f32),
 }
 
 impl Frame<'_> {
+    fn gesture(&self, gesture: Gesture) -> Option<f32> {
+        self.config.gesture(gesture).filter(|_| self.moving)
+    }
+
     fn accent(&self) -> Rgb {
         color::from_hex(&self.config.accent_color)
             .filter(|_| !self.config.sync_color)
@@ -237,6 +266,7 @@ struct Surface {
     target: ID2D1DCRenderTarget,
     hud_shape: ID2D1PathGeometry,
     head_shape: ID2D1PathGeometry,
+    eyes: [ID2D1PathGeometry; 2],
     brush: ID2D1SolidColorBrush,
     title: IDWriteTextFormat,
     detail: IDWriteTextFormat,
@@ -266,6 +296,7 @@ impl Surface {
             })?;
             let hud_shape = hud_shape(&factory)?;
             let head_shape = alerts::head_shape(&factory)?;
+            let eyes = face::eye_shapes(&factory)?;
             let brush = target.CreateSolidColorBrush(&rgba([1.0; 3], 1.0), None)?;
             let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             let text_format = |size, weight| -> Result<_> {
@@ -325,6 +356,7 @@ impl Surface {
                 target,
                 hud_shape,
                 head_shape,
+                eyes,
                 brush,
                 title,
                 detail,
@@ -486,13 +518,13 @@ impl Surface {
         });
     }
 
-    unsafe fn hud(&self, hud: Hud, elapsed: f32, downloaded: &str) {
+    unsafe fn hud(&self, hud: Hud, elapsed: f32, frame: &Frame<'_>) {
         self.brush.SetColor(&rgba([0.018, 0.015, 0.023], 0.98));
         self.target.FillGeometry(&self.hud_shape, &self.brush, None);
         let white = [0.99, 0.99, 1.0];
         match hud.kind {
-            HudKind::Power { low } => return self.power_alert(low, hud.level, elapsed),
-            HudKind::Downloaded => return self.downloaded_alert(downloaded),
+            HudKind::Power { low } => return self.power_alert(low, hud.level, frame, elapsed),
+            HudKind::Downloaded => return self.downloaded_alert(frame.downloaded, frame, elapsed),
             HudKind::Volume { .. } | HudKind::Brightness => {}
         }
         let track = rect(64.0, 22.0, 307.0, 29.0);
@@ -955,6 +987,8 @@ mod tests {
                     alarm: None,
                     ringing: None,
                     download: None,
+                    peek: None,
+                    moving: true,
                 });
                 surface.target.EndDraw(None, None).unwrap();
 
@@ -1015,6 +1049,8 @@ mod tests {
                     alarm: None,
                     ringing: None,
                     download: None,
+                    peek: None,
+                    moving: true,
                 });
                 surface.target.EndDraw(None, None).unwrap();
             }
@@ -1117,6 +1153,8 @@ mod tests {
                     alarm: None,
                     ringing: None,
                     download: None,
+                    peek: None,
+                    moving: true,
                 });
                 surface.target.EndDraw(None, None).unwrap();
                 let mut bitmap = DIBSECTION::default();
@@ -1173,6 +1211,8 @@ mod tests {
             alarm: None,
             ringing: None,
             download: None,
+            peek: None,
+            moving: true,
         };
         unsafe {
             surface.target.BeginDraw();
@@ -1199,6 +1239,21 @@ mod tests {
     #[test]
     fn level_indicators_render_to_a_direct2d_surface() {
         let surface = Surface::new(SIZE { cx: 340, cy: 74 }, 1.0).unwrap();
+        let frame = Frame {
+            config: &Config::default(),
+            palette: &Palette::default(),
+            track: &Track::default(),
+            signal: Signal::default(),
+            phase: 0.0,
+            pill: None,
+            hud: None,
+            downloaded: "setup.exe",
+            alarm: None,
+            ringing: None,
+            download: None,
+            peek: None,
+            moving: true,
+        };
         for kind in [
             HudKind::Brightness,
             HudKind::Volume { muted: false },
@@ -1210,7 +1265,7 @@ mod tests {
             unsafe {
                 surface.target.BeginDraw();
                 surface.target.Clear(Some(&rgba([0.0; 3], 0.0)));
-                surface.hud(Hud { kind, level: 65 }, 0.5, "setup.exe");
+                surface.hud(Hud { kind, level: 65 }, 0.5, &frame);
                 surface.target.EndDraw(None, None).unwrap();
             }
         }

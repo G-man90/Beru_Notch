@@ -101,6 +101,8 @@ export const moduleNames = {
 }
 export type ModuleId = keyof typeof moduleNames
 
+export type Gesture = 'blink' | 'look' | 'wake' | 'tap' | 'music' | 'alarm' | 'peek' | 'charge' | 'low' | 'sleep'
+
 export interface Config {
   hoverWidth: number
   dwellMs: number
@@ -132,6 +134,9 @@ export interface Config {
   iconStyle: 'default' | 'accent' | 'custom' | 'gradient' | 'music_gradient'
   iconColor: string
   iconTo: string
+  gesturesEnabled: boolean
+  gestureStrength: 'subtle' | 'normal' | 'playful'
+  gesturesOff: Gesture[]
   batteryAlerts: boolean
   downloadProgress: boolean
 }
@@ -144,6 +149,7 @@ export const defaults: Config = {
   glowMode: 'album', glowStyle: 'single', glowColor: '#ff9569', gradient: ['#ff9569', '#b797ff'], favorites: [],
   intensity: .95, spread: 1, glowBlur: .65, sensitivity: 1, reactive: true, syncColor: true,
   iconStyle: 'default', iconColor: '#ff9569', iconTo: '#b797ff',
+  gesturesEnabled: true, gestureStrength: 'normal', gesturesOff: [],
   batteryAlerts: true, downloadProgress: true,
 }
 
@@ -177,6 +183,7 @@ export const ipc = {
   onBluetooth: (change: (devices: BluetoothDevice[]) => void) => listen<BluetoothDevice[]>('bluetooth', ({ payload }) => change(payload)),
   alarm: (action?: AlarmAction) => invoke<AlarmSnapshot>('quick_alarm', { action }),
   onAlarm: (change: (alarm: AlarmSnapshot) => void) => listen<AlarmSnapshot>('alarm', ({ payload }) => change(payload)),
+  onDownloaded: (change: () => void) => listen('downloaded', change),
   wifi: (action: WifiAction) => invoke<WifiSnapshot>('wifi_control', { action }),
   openWindows: (target: 'sound' | 'bluetooth' | 'wifi' | 'notifications') => invoke<void>('windows_settings', { target }),
   save: (value: Config) => invoke<Config>('save_config', { value }),

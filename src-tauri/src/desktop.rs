@@ -9,8 +9,8 @@ use crate::{
     loopback::{Capture, Signal},
     media::Track,
     native_flyout,
-    overlay::{self, Frame, Hud, HudKind, Overlay},
-    settings::{Config, Module, Settings},
+    overlay::{self, Frame, Hud, HudKind, Overlay, Peek},
+    settings::{Config, Gesture, Module, Settings},
     stats::Stats,
 };
 use serde::{Deserialize, Serialize};
@@ -29,8 +29,12 @@ use tauri::{
 use windows::{
     core::w,
     Win32::{
-        Foundation::{HWND, RECT},
+        Foundation::{BOOL, HWND, POINT, RECT},
         Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_LOOP, SND_NODEFAULT},
+        UI::WindowsAndMessaging::{
+            GetCursorPos, SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION,
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+        },
     },
 };
 
@@ -208,6 +212,8 @@ pub fn start(app: AppHandle) -> Result<Shell, String> {
                 download: None,
                 downloaded: String::new(),
                 display_check: None,
+                near: false,
+                peek: None,
             };
             desktop.update_edge();
             desktop.refresh_suppression();
@@ -294,6 +300,39 @@ struct Desktop {
     download: Option<Progress>,
     downloaded: String,
     display_check: Option<Instant>,
+    near: bool,
+    peek: Option<PeekState>,
+}
+
+/// BERU coming out of the closed notch, or going back in.
+struct PeekState {
+    out: bool,
+    since: Instant,
+    /// How far out BERU was at `since`.
+    from: f32,
+    appeared: Instant,
+}
+
+impl PeekState {
+    fn level(&self, now: Instant) -> f32 {
+        let t = (now.saturating_duration_since(self.since).as_secs_f32() / 0.14).min(1.0);
+        let eased = 1.0 - (1.0 - t).powi(3);
+        self.from + (f32::from(u8::from(self.out)) - self.from) * eased
+    }
+}
+
+/// Whether Windows allows animation effects.
+fn animations() -> bool {
+    let mut on = BOOL(1);
+    unsafe {
+        let _ = SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(std::ptr::from_mut(&mut on).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        );
+    }
+    on.as_bool()
 }
 
 impl Desktop {
@@ -306,6 +345,7 @@ impl Desktop {
                 .chain(self.closing)
                 .chain(self.pill_until)
                 .chain(self.hud.as_ref().map(|_| self.draw_at))
+                .chain(self.peek.as_ref().map(|_| self.draw_at))
                 .chain((self.hud_redraw || self.ringing()).then_some(self.draw_at))
                 .chain(self.next_second())
                 .chain(self.display_check)
@@ -332,6 +372,7 @@ impl Desktop {
                 }
                 Ok(Message::Downloaded(name)) => {
                     self.downloaded = name;
+                    let _ = self.app.emit("downloaded", ());
                     self.show_hud(Hud {
                         kind: HudKind::Downloaded,
                         level: 0,
@@ -373,7 +414,9 @@ impl Desktop {
         if self.hud.as_ref().is_some_and(|hud| hud.expires <= now) {
             self.hud = None;
             self.redraw();
-        } else if (self.hud.is_some() || self.hud_redraw || self.ringing()) && self.draw_at <= now {
+        } else if (self.hud.is_some() || self.peek.is_some() || self.hud_redraw || self.ringing())
+            && self.draw_at <= now
+        {
             self.hud_redraw = false;
             self.render(self.last_signal);
         }
@@ -406,6 +449,10 @@ impl Desktop {
 
     fn current(&self) -> PanelMode {
         *self.mode.lock().unwrap()
+    }
+
+    fn panel_visible(&self) -> bool {
+        matches!(self.current(), PanelMode::Mini | PanelMode::Expanded)
     }
 
     fn ringing(&self) -> bool {
@@ -453,7 +500,15 @@ impl Desktop {
 
     fn input(&mut self, event: Event) {
         match event {
-            Event::Edge(edge) => self.edge = edge,
+            Event::Edge(edge) => {
+                self.edge = edge;
+                self.update_peek();
+            }
+            Event::Near(near) => {
+                self.near = near;
+                self.update_peek();
+                return;
+            }
             Event::Panel(inside) => self.over_panel = inside,
             Event::GlowClick
                 if !self.suppressed
@@ -523,6 +578,45 @@ impl Desktop {
         }
 
         self.schedule_hover();
+    }
+
+    /// BERU looks out while the cursor is on the closed notch.
+    fn update_peek(&mut self) {
+        let now = Instant::now();
+        let out = (self.edge || self.near)
+            && self.closed()
+            && self.current() == PanelMode::Idle
+            && !self.ringing()
+            && self.alarm.state == alarm::State::Idle
+            && self.download.is_none()
+            && self.config.gesture(Gesture::Peek).is_some()
+            && animations();
+        if self.peek.as_ref().is_some_and(|peek| peek.out) == out {
+            return;
+        }
+        let previous = self.peek.take();
+        self.peek = Some(PeekState {
+            out,
+            since: now,
+            from: previous.as_ref().map_or(0.0, |peek| peek.level(now)),
+            appeared: previous.map_or(now, |peek| peek.appeared),
+        });
+        self.redraw();
+    }
+
+    /// Where BERU's eyes point to follow the cursor.
+    fn look(&self, bounds: RECT, scale: f64) -> (f32, f32) {
+        let mut cursor = POINT::default();
+        if self.config.gesture(Gesture::Look).is_none()
+            || unsafe { GetCursorPos(&mut cursor) }.is_err()
+        {
+            return (0.0, 0.0);
+        }
+        let x = (f64::from(cursor.x - (bounds.left + bounds.right) / 2) / scale) as f32;
+        let y = (f64::from(cursor.y - bounds.top) / scale) as f32 - 20.0;
+        let reach = x.hypot(y).max(1.0);
+        let near = (reach / 60.0).min(1.0);
+        (x / reach * 2.6 * near, y / reach * 2.0 * near)
     }
 
     fn schedule_hover(&mut self) {
@@ -686,6 +780,9 @@ impl Desktop {
                 if tab.is_some() {
                     return tab;
                 }
+                if self.peek.as_ref().is_some_and(|peek| peek.out) {
+                    return Some(overlay::peek_hit(bounds, scale));
+                }
             }
             (self.config.intensity > 0.0)
                 .then(|| overlay::hit_rect(bounds, scale, mode, self.track.playing, &self.config))
@@ -781,7 +878,7 @@ impl Desktop {
 
     /// Feeds the wave in the media view.
     fn publish_levels(&self, signal: Signal) {
-        if self.track.playing && self.current() == PanelMode::Expanded {
+        if self.track.playing && self.panel_visible() {
             let levels = (!signal.fallback).then_some(signal.bands);
             let _ = self.app.emit_to("panel", "audio-levels", levels);
         }
@@ -886,6 +983,7 @@ impl Desktop {
                 || !matches!(mode, PanelMode::Idle | PanelMode::Pill)
                 || self.closing.is_some())
         {
+            self.peek = None;
             self.overlay.hide();
             return;
         }
@@ -893,6 +991,21 @@ impl Desktop {
             return;
         }
         self.draw_at = now + Duration::from_micros(33_334);
+        if mode != PanelMode::Idle
+            || self.ringing()
+            || self.alarm.state != alarm::State::Idle
+            || self.download.is_some()
+            || self
+                .peek
+                .as_ref()
+                .is_some_and(|peek| !peek.out && peek.level(now) <= 0.01)
+        {
+            self.peek = None;
+        }
+        if self.peek.is_some() {
+            // The peek is smoother than the glow.
+            self.draw_at = now + Duration::from_micros(16_667);
+        }
         if let Some((bounds, scale)) = self.bounds {
             let pill = self.pill_until.map(|end| {
                 let remaining = end.saturating_duration_since(now).as_secs_f32();
@@ -929,6 +1042,12 @@ impl Desktop {
                     }),
                     ringing: ringing.as_deref(),
                     download: self.download.as_ref(),
+                    peek: self.peek.as_ref().map(|peek| Peek {
+                        out: peek.level(now),
+                        elapsed: now.saturating_duration_since(peek.appeared).as_secs_f32(),
+                        look: self.look(bounds, scale),
+                    }),
+                    moving: animations(),
                 },
             );
             if result.is_err() {
@@ -1009,6 +1128,7 @@ impl Desktop {
         };
         self.closing = None;
         self.pill_until = None;
+        self.peek = None;
         let mini = mode == PanelMode::Mini;
         if self.current() != mode {
             self.measured_height = None;
