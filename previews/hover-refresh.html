@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BERU hover preview</title>
+<style>
+:root{--ink:#f7f2f8;--soft:#b8abad;--dark:#0e0c10;--accent:#ff8f6b}
+*{box-sizing:border-box}
+body{margin:0;background:#35505c;color:var(--ink);font:15px/1.5 "Segoe UI Variable","Segoe UI",sans-serif}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+main{max-width:860px;margin:auto;padding:24px 24px 90px}
+h1{font-size:25px;line-height:1.2;margin:28px 0 6px}
+h2{font-size:18px;margin:44px 0 4px}
+p{margin:0 0 14px;max-width:66ch;color:#dbe5e8}
+.bezel{position:sticky;top:0;z-index:5;background:#14232a;padding-top:26px}
+.bezel>small{position:absolute;top:4px;left:0;right:0;text-align:center;color:#9fb4bd;font-size:12px;pointer-events:none}
+.screen{position:relative;height:196px;background:#2a424d;overflow:hidden}
+.zone{position:absolute;top:0;left:50%;width:230px;height:42px;transform:translateX(-50%);z-index:1}
+.bezel .above{position:absolute;top:0;left:50%;width:230px;height:27px;transform:translateX(-50%);z-index:1}
+.glow{position:absolute;top:0;left:50%;width:230px;height:3px;transform:translateX(-50%);border-radius:0 0 9px 9px;background:#9a57f0;box-shadow:0 0 16px 3px #9a57f088}
+.playing .glow{background:var(--accent);box-shadow:0 0 16px 3px #ff8f6b88}
+.drop{position:absolute;top:0;left:50%;background:var(--dark);border-radius:0 0 18px 18px;transform:translate(-50%,-105%);transition:transform .32s cubic-bezier(.2,.9,.25,1);z-index:2}
+.drop.out{transform:translate(-50%,0)}
+.peek{width:var(--peek,120px);height:36px;display:grid;place-items:center;border-radius:0 0 14px 14px}
+.peek svg{width:27px;height:27px}
+.today .peek{width:190px;height:40px}
+.shake.out{animation:shake .24s infinite alternate}
+@keyframes shake{to{transform:translate(-50%,-75%)}}
+.mini{width:380px;height:65px}
+.mini.b{width:340px}
+.mini:before{content:"";position:absolute;top:0;left:50%;width:34px;height:2px;margin-left:-17px;background:var(--accent)}
+.art{position:absolute;left:20px;top:10px;width:45px;height:45px;border-radius:7px;background:linear-gradient(145deg,#ffb26b,#c33d5e 58%,#391d49)}
+.txt{position:absolute;left:76px;top:10px;width:154px}
+.b .txt{width:180px}
+.txt b,.txt span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.txt b{font-size:14px;font-weight:600;line-height:22px}
+.txt span{font-size:12.5px;line-height:19px;color:var(--soft)}
+.ctl{position:absolute;right:16px;top:14px;display:flex;align-items:center;gap:6px}
+.ctl button{width:34px;height:36px;border-radius:50%;display:grid;place-items:center;transition:background .15s,scale .15s}
+.ctl button:hover{background:#ffffff1c}
+.ctl button:active{scale:.92}
+.ctl .play{width:37px;height:37px;background:var(--ink);color:#17121a}
+.ctl .play:hover{background:#fff}
+.ctl svg{width:17px;height:17px;fill:currentColor}
+.wave{position:absolute;right:22px;top:19px;height:27px;display:flex;align-items:center;gap:3px}
+.wave i{width:3px;height:100%;border-radius:2px;background:var(--accent);animation:wave .7s ease-in-out infinite alternate}
+.paused .wave i{animation-play-state:paused}
+@keyframes wave{from{transform:scaleY(.18)}to{transform:scaleY(.95)}}
+.b .ctl{opacity:0;transition:opacity .18s}
+.b .wave{transition:opacity .18s}
+.b:hover .ctl,.b:focus-within .ctl{opacity:1}
+.b:hover .wave,.b:focus-within .wave{opacity:0}
+.b:hover .txt,.b:focus-within .txt{width:122px}
+.mini:not(.b) .wave{display:none}
+.old{width:426px;height:153px;padding:14px 18px}
+.old header,.panel header{display:flex;align-items:center;gap:9px;font-size:13px}
+.old header svg{width:26px}
+.old .art{top:58px;left:18px;width:62px;height:62px}
+.old .txt{top:66px;left:94px}
+.old .ctl{top:72px}
+.setting{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px;padding:12px 0;border-bottom:1px solid #ffffff20}
+.pick{display:flex;flex-wrap:wrap;gap:6px}
+.pick button{padding:6px 14px;border-radius:99px;background:#ffffff17}
+.pick button:hover{background:#ffffff2b}
+.pick button[aria-pressed=true]{background:#fff;color:#1d2e36}
+.note{font-size:13.5px;color:#c3d2d7;margin-top:12px}
+.desk{background:#2a424d;border-radius:12px;padding:0 0 26px;overflow:auto;margin-top:16px}
+.panel{width:var(--w,480px);height:var(--h,232px);margin:auto;background:var(--dark);border-radius:0 0 24px 24px;padding:14px 18px;transition:width .35s cubic-bezier(.2,.9,.25,1),height .35s cubic-bezier(.2,.9,.25,1);overflow:hidden}
+.panel header svg{width:28px;flex:none}
+.panel header b{font-size:14px}
+.panel header span{color:var(--soft)}
+.panel header em{margin-left:auto;font-style:normal;color:var(--soft)}
+.mods{display:flex;justify-content:space-between;margin:12px 0 0}
+.mods i{width:30px;height:28px;border-radius:99px;display:grid;place-items:center}
+.mods i:before{content:"";width:12px;height:12px;border-radius:4px;border:1.6px solid #a99dab}
+.mods i:first-child{background:var(--ink)}
+.mods i:first-child:before{border-color:#17121a}
+.empty{display:flex;align-items:center;gap:16px;margin-top:20px}
+.empty>svg{width:60px;flex:none;display:none}
+.before .empty>svg{display:block}
+.empty b{font-size:16px}
+.empty p{font-size:13px;line-height:1.45;margin:2px 0 0;color:var(--soft)}
+.go{display:flex;gap:8px;margin-top:16px}
+.go span{font-size:13px;padding:6px 14px;border-radius:99px;background:#ffffff14}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#B87AFF"/><stop offset="1" stop-color="#7631D3"/></linearGradient>
+<symbol id="beru" viewBox="9 10 46 46"><path d="M13 30 20 32 22 13 30 24H34L42 13 44 32 51 30 49 42Q44 52 32 53 20 52 15 42Z" fill="url(#g)" stroke="#7435C7" stroke-width="1.3"/><path d="M19 34 29 37 28 43Q21 44 19 34ZM45 34 35 37 36 43Q43 44 45 34Z" fill="#FBF5FF"/></symbol>
+<symbol id="prev" viewBox="0 0 24 24"><path d="M5 5h2.6v14H5zM20 5v14L9 12z"/></symbol>
+<symbol id="next" viewBox="0 0 24 24"><path d="M16.4 5H19v14h-2.600zM4 5v14l11-7z"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></symbol></defs></svg>
+
+<div class="bezel" id="stage"><small>above your screen: push the cursor up here too</small><div class="above"></div>
+<div class="screen"><div class="glow"></div><div class="zone"></div>
+<div class="drop peek" id="peek"><svg><use href="#beru"/></svg></div>
+<div class="drop mini" id="mini"><div class="art"></div><div class="txt"><b class="song">Midnight Harbour</b><span>Sample Artist</span></div><div class="wave"></div>
+<div class="ctl"><button aria-label="Previous" data-skip><svg><use href="#prev"/></svg></button><button class="play" aria-label="Pause"><svg><use href="#pause"/></svg></button><button aria-label="Next" data-skip><svg><use href="#next"/></svg></button></div></div>
+<div class="drop old" id="old"><header><svg viewBox="9 10 46 46"><use href="#beru" x="9" y="10" width="46" height="46"/></svg><b>Media player</b></header><div class="art"></div><div class="txt"><b class="song">Midnight Harbour</b><span>Sample Artist</span></div>
+<div class="ctl"><button aria-label="Previous" data-skip><svg><use href="#prev"/></svg></button><button class="play" aria-label="Pause"><svg><use href="#pause"/></svg></button><button aria-label="Next" data-skip><svg><use href="#next"/></svg></button></div></div>
+</div></div>
+
+<main>
+<h1>One hover at a time</h1>
+<p>Move your cursor onto the glowing notch at the top. With no music you only get BERU peeking out. With music you only get the small player.</p>
+<div class="setting"><b>Music</b><div class="pick" data-key="music"><button data-v="off">Nothing playing</button><button data-v="on">Playing</button></div></div>
+<div class="setting"><b>Behaviour</b><div class="pick" data-key="mode"><button data-v="today">How it is today</button><button data-v="new">New</button></div></div>
+<div class="setting"><b>Small player</b><div class="pick" data-key="layout"><button data-v="a">A: buttons always there</button><button data-v="b">B: wave, then buttons</button></div></div>
+<p class="note">Both are 65px tall, the same as the song-change drop-down. A is 40px wider so the song name keeps its room. B stays the exact drop-down size and swaps the wave for buttons when your cursor is on it. I'd pick A: you can see what to press straight away.</p>
+
+<h2>Shaking at the very top</h2>
+<p>Push the cursor past the top edge into the dark strip. On "How it is today" the peek shakes and drops out. On "New" it holds still until you move away.</p>
+
+<h2>One BERU in the open panel</h2>
+<p>The second face beside "Nothing playing" goes. The one in the header stays.</p>
+<div class="setting"><b>Open panel</b><div class="pick" data-key="panel"><button data-v="before">Before</button><button data-v="after">After</button></div></div>
+<div class="setting"><b>Length</b><div class="pick" data-key="size"><button data-v="620x300">620 wide (default now)</button><button data-v="480x232">480 wide</button><button data-v="420x232">420 wide</button></div></div>
+<div class="desk"><div class="panel" id="panel"><header><svg viewBox="9 10 46 46"><use href="#beru" x="9" y="10" width="46" height="46"/></svg><b>BERU</b><span>Media player</span><em>84%</em></header><div class="mods"></div>
+<div class="empty"><svg viewBox="9 10 46 46"><use href="#beru" x="9" y="10" width="46" height="46"/></svg><div><b>Nothing playing</b><p>Start a song in Spotify, a browser or any media app and it shows up here.</p></div></div><div class="go"><span>Sound</span><span>Alarm</span><span>Clipboard</span></div></div></div>
+<p class="note">I read "way too long" as this open panel. In case you meant the little black peek tab, you can shorten that below.</p>
+<div class="setting"><b>Peek tab length</b><div class="pick" data-key="peek"><button data-v="190">190 (now)</button><button data-v="120">120</button><button data-v="90">90</button></div></div>
+</main>
+<script>
+const $=q=>document.querySelector(q),$$=q=>[...document.querySelectorAll(q)];
+const s={music:'off',mode:'new',layout:'a',panel:'after',size:'480x232',peek:'120'};
+const stage=$('#stage'),peek=$('#peek'),mini=$('#mini'),old=$('#old');
+$('.wave').innerHTML=[.5,.38,.62,.45,.7,.41,.56,.48].map((d,i)=>`<i style="animation-duration:${d}s;animation-delay:-${i*.13}s"></i>`).join('');
+$('.mods').innerHTML='<i></i>'.repeat(11);
+let hover=false,above=false,dwell,close,lit=false;
+function show(){
+  const now=s.mode==='today',on=s.music==='on';
+  peek.classList.toggle('out',hover&&(now?!lit:!on));
+  peek.classList.toggle('shake',now&&above);
+  mini.classList.toggle('out',hover&&!now&&on);
+  old.classList.toggle('out',hover&&now&&lit);
+  mini.inert=!mini.classList.contains('out');old.inert=!old.classList.contains('out');
+}
+function enter(e){
+  clearTimeout(close);hover=true;above=e.target.classList.contains('above');
+  clearTimeout(dwell);
+  if(s.mode==='today'&&!above&&!lit)dwell=setTimeout(()=>{lit=true;show()},450);
+  show();
+}
+function leave(){clearTimeout(dwell);clearTimeout(close);close=setTimeout(()=>{hover=above=lit=false;show()},290)}
+$$('.above,.zone,.drop').forEach(el=>{el.addEventListener('mouseenter',enter);el.addEventListener('mouseleave',leave)});
+function demo(){hover=true;above=false;lit=s.mode==='today';show();clearTimeout(close);close=setTimeout(()=>{hover=lit=false;show()},2600)}
+function apply(){
+  $$('.pick').forEach(p=>p.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===s[p.dataset.key])));
+  stage.classList.toggle('playing',s.music==='on');stage.classList.toggle('today',s.mode==='today');
+  mini.classList.toggle('b',s.layout==='b');
+  stage.style.setProperty('--peek',s.peek+'px');
+  const [w,h]=s.size.split('x'),p=$('#panel');p.style.setProperty('--w',w+'px');p.style.setProperty('--h',h+'px');
+  p.classList.toggle('before',s.panel==='before');show();
+}
+$$('.pick').forEach(p=>p.onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=p.dataset.key;s[k]=b.dataset.v;
+  if(k==='layout'){s.music='on';s.mode='new'} if(k==='peek'){s.music='off';s.mode='new'}
+  apply();if(!['panel','size'].includes(k))demo()});
+$$('.play').forEach(b=>b.onclick=()=>{const p=stage.classList.toggle('paused');$$('.play').forEach(x=>{x.setAttribute('aria-label',p?'Play':'Pause');x.querySelector('use').setAttribute('href',p?'#play':'#pause')})});
+const songs=['Midnight Harbour','Paper Lanterns After Rain','Slow Orbit'];let n=0;
+$$('[data-skip]').forEach(b=>b.onclick=()=>{n=(n+(b.ariaLabel==='Next'?1:2))%3;$$('.song').forEach(t=>t.textContent=songs[n])});
+apply();
+</script>
+</body>
+</html>

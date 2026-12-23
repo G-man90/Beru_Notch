@@ -434,7 +434,7 @@ impl Desktop {
         }
         if self.deadline.is_some_and(|end| end <= now) {
             self.deadline = None;
-            match hover_target(self.current(), self.edge, self.over_panel, self.pinned) {
+            match self.hover_target() {
                 Some(PanelMode::Mini) => {
                     self.refresh_suppression();
                     if !self.suppressed {
@@ -581,10 +581,12 @@ impl Desktop {
     }
 
     /// BERU looks out while the cursor is on the closed notch.
+    /// With music playing the small player opens there instead.
     fn update_peek(&mut self) {
         let now = Instant::now();
         let out = (self.edge || self.near)
             && self.closed()
+            && !self.track.playing
             && self.current() == PanelMode::Idle
             && !self.ringing()
             && self.alarm.state == alarm::State::Idle
@@ -619,20 +621,29 @@ impl Desktop {
         (x / reach * 2.6 * near, y / reach * 2.0 * near)
     }
 
+    fn hover_target(&self) -> Option<PanelMode> {
+        hover_target(
+            self.current(),
+            self.edge,
+            self.over_panel,
+            self.pinned,
+            self.track.playing,
+        )
+    }
+
     fn schedule_hover(&mut self) {
         // Reaching for Stop must not open the panel over it.
         if self.ringing() && matches!(self.current(), PanelMode::Idle | PanelMode::Pill) {
             self.deadline = None;
             return;
         }
-        let wait =
-            hover_target(self.current(), self.edge, self.over_panel, self.pinned).map(|target| {
-                if target == PanelMode::Mini {
-                    self.config.dwell_ms.into()
-                } else {
-                    290
-                }
-            });
+        let wait = self.hover_target().map(|target| {
+            if target == PanelMode::Mini {
+                self.config.dwell_ms.into()
+            } else {
+                290
+            }
+        });
         self.deadline = wait.map(|ms| Instant::now() + Duration::from_millis(ms));
     }
 
@@ -811,6 +822,7 @@ impl Desktop {
     }
 
     fn media(&mut self, track: Track, changed: bool) {
+        let was_playing = self.track.playing;
         self.track = track;
         if self.track.playing && self.capture.is_none() {
             let signal = self.signal.clone();
@@ -840,6 +852,12 @@ impl Desktop {
             fallback: true,
             ..Signal::default()
         };
+        if self.track.playing != was_playing {
+            self.update_peek();
+            if self.edge {
+                self.schedule_hover();
+            }
+        }
         self.redraw();
     }
 
@@ -1134,7 +1152,7 @@ impl Desktop {
             self.measured_height = None;
         }
         let (width, height) = if mini {
-            (426, 153)
+            (MINI_WIDTH, MINI_HEIGHT)
         } else {
             (self.config.panel_width, self.config.panel_height)
         };
@@ -1176,7 +1194,7 @@ impl Desktop {
 
     fn resize_panel(&mut self, height: u32) {
         let maximum = match self.current() {
-            PanelMode::Mini => 153,
+            PanelMode::Mini => MINI_HEIGHT,
             PanelMode::Expanded => self.config.panel_height,
             _ => return,
         };
@@ -1247,14 +1265,25 @@ fn outside_dismisses(mode: PanelMode, pinned: bool) -> bool {
     !pinned && matches!(mode, PanelMode::Mini | PanelMode::Expanded)
 }
 
+/// The small player: the song-change pill and its two shoulders. It is 65 tall,
+/// and the rest is room for an error line.
+const MINI_WIDTH: u32 = 372;
+const MINI_HEIGHT: u32 = 110;
+
 /// The left edge that puts something `width` wide in the middle of the screen.
 fn centered(bounds: RECT, width: i32) -> i32 {
     (bounds.left + bounds.right - width) / 2
 }
 
-fn hover_target(mode: PanelMode, edge: bool, panel: bool, pinned: bool) -> Option<PanelMode> {
+fn hover_target(
+    mode: PanelMode,
+    edge: bool,
+    panel: bool,
+    pinned: bool,
+    playing: bool,
+) -> Option<PanelMode> {
     match mode {
-        PanelMode::Idle | PanelMode::Pill if edge => Some(PanelMode::Mini),
+        PanelMode::Idle | PanelMode::Pill if edge && playing => Some(PanelMode::Mini),
         PanelMode::Mini if !edge && !panel && !pinned => Some(PanelMode::Idle),
         _ => None,
     }
@@ -1283,21 +1312,29 @@ mod tests {
     #[test]
     fn hover_can_interrupt_idle_and_track_pill() {
         for mode in [PanelMode::Idle, PanelMode::Pill] {
-            assert!(hover_target(mode, true, false, false) == Some(PanelMode::Mini));
-            assert!(hover_target(mode, false, false, false).is_none());
+            assert!(hover_target(mode, true, false, false, true) == Some(PanelMode::Mini));
+            assert!(hover_target(mode, false, false, false, true).is_none());
         }
     }
 
     #[test]
+    fn hover_opens_nothing_without_music_and_pausing_keeps_the_player() {
+        for mode in [PanelMode::Idle, PanelMode::Pill, PanelMode::Mini] {
+            assert!(hover_target(mode, true, false, false, false).is_none());
+        }
+        assert!(hover_target(PanelMode::Mini, false, false, false, false) == Some(PanelMode::Idle));
+    }
+
+    #[test]
     fn mini_holds_at_edge_or_inside_panel_and_collapses_after_leaving() {
-        assert!(hover_target(PanelMode::Mini, true, false, false).is_none());
-        assert!(hover_target(PanelMode::Mini, false, true, false).is_none());
-        assert!(hover_target(PanelMode::Mini, false, false, false) == Some(PanelMode::Idle));
+        assert!(hover_target(PanelMode::Mini, true, false, false, true).is_none());
+        assert!(hover_target(PanelMode::Mini, false, true, false, true).is_none());
+        assert!(hover_target(PanelMode::Mini, false, false, false, true) == Some(PanelMode::Idle));
     }
 
     #[test]
     fn pin_holds_mini_and_expanded_when_the_pointer_leaves() {
-        assert!(hover_target(PanelMode::Mini, false, false, true).is_none());
+        assert!(hover_target(PanelMode::Mini, false, false, true, true).is_none());
         for mode in [PanelMode::Mini, PanelMode::Expanded] {
             assert!(outside_dismisses(mode, false));
             assert!(!outside_dismisses(mode, true));
@@ -1306,7 +1343,7 @@ mod tests {
 
     #[test]
     fn leaving_expanded_does_not_collapse_it() {
-        assert!(hover_target(PanelMode::Expanded, true, false, false).is_none());
-        assert!(hover_target(PanelMode::Expanded, false, false, false).is_none());
+        assert!(hover_target(PanelMode::Expanded, true, false, false, true).is_none());
+        assert!(hover_target(PanelMode::Expanded, false, false, false, true).is_none());
     }
 }

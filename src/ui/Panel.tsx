@@ -183,20 +183,19 @@ function PanelContents({ expanded }: { expanded: boolean }) {
       <main className={'notch ' + (expanded ? 'dashboard' : 'mini')} data-view={expanded ? selected : undefined} ref={panel}
         onClick={(event) => tapped(event.target)}
         style={{ '--art': art } as CSSProperties}>
-        <header className="notch-head">
-          <LiveFace label="BERU" />
-          {expanded && <h1 className="notch-title" data-peek={peek !== undefined && peek !== selected}>
-            {peek ?? selected ? moduleNames[(peek ?? selected)!] : 'BERU'}</h1>}
-          <div className="head-actions">
-            <Battery battery={stats?.battery} />
-            {!expanded && <IconButton icon="expand" title="Expand dashboard" click={() => act('expand')} />}
-            <IconButton icon="pin" title={pinned ? 'Unpin panel' : 'Pin panel'} pressed={pinned} click={() => act('toggle_pin')} />
-            <IconButton icon="settings" title="Settings" click={() => act('settings')} />
-            <IconButton icon="close" title="Close panel" click={() => act('collapse')} />
-          </div>
-        </header>
         {expanded ? (
           <>
+            <header className="notch-head">
+              <LiveFace label="BERU" />
+              <h1 className="notch-title" data-peek={peek !== undefined && peek !== selected}>
+                {peek ?? selected ? moduleNames[(peek ?? selected)!] : 'BERU'}</h1>
+              <div className="head-actions">
+                <Battery battery={stats?.battery} />
+                <IconButton icon="pin" title={pinned ? 'Unpin panel' : 'Pin panel'} pressed={pinned} click={() => act('toggle_pin')} />
+                <IconButton icon="settings" title="Settings" click={() => act('settings')} />
+                <IconButton icon="close" title="Close panel" click={() => act('collapse')} />
+              </div>
+            </header>
             {active.length > 1 && <div className="tabs" role="tablist" aria-label="Notch modules"
               style={{ '--count': active.length } as CSSProperties} onKeyDown={arrow} onPointerLeave={() => setPeek(undefined)}>
               {active.map(({ id }) =>
@@ -210,8 +209,7 @@ function PanelContents({ expanded }: { expanded: boolean }) {
             </div>
           </>
         ) : (
-          enabled.includes('media') ? <MiniMedia expand={() => act('expand')} /> :
-            <button className="small-button mini-open" onClick={() => act('expand')}>Open BERU</button>
+          <MiniMedia expand={() => act('expand')} />
         )}
         {expanded && selected === 'system' && <DebugStats stats={stats} />}
         {error && <p className="error" role="alert">{error}</p>}

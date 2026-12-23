@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react'
-import { moduleNames, type ModuleId, type Track } from '../../ipc'
+import { useEffect, useRef } from 'react'
+import { ipc, moduleNames, native, type ModuleId, type Track } from '../../ipc'
 import { useShell } from '../../store/shell'
-import { LiveFace } from '../../ui/LiveFace'
 import { Icon, IconButton, type IconName } from '../../ui/Icon'
-import { currentPosition, mediaAction } from './playback'
+import { mediaAction } from './playback'
 import { Seek } from './Seek'
 
 function Artwork({ track, size = 26 }: { track: Track; size?: number }) {
@@ -47,23 +46,6 @@ function Transport({ track }: { track: Track }) {
   )
 }
 
-function Progress({ track }: { track: Track }) {
-  const mode = useShell((state) => state.mode)
-  const [, tick] = useState(0)
-  const duration = Math.max(0, track.end - track.start)
-  useEffect(() => {
-    if (!track.playing || mode === 'idle' || !duration) return
-    const interval = window.setInterval(() => tick((count) => count + 1), 250)
-    return () => window.clearInterval(interval)
-  }, [track.playing, mode, duration])
-  const share = duration ? Math.min(1, (currentPosition(track) - track.start) / duration) : 0
-  return (
-    <div className="track" role="progressbar" aria-label="Playback progress" aria-valuenow={Math.round(share * 100)}>
-      <div style={{ transform: 'scaleX(' + share + ')' }} />
-    </div>
-  )
-}
-
 const shortcuts: [ModuleId, string, IconName][] = [
   ['output', 'Sound', 'volume'], ['alarm', 'Alarm', 'timer'], ['clipboard', 'Clipboard', 'clipboard'],
 ]
@@ -75,13 +57,12 @@ export function MediaView({ enabled, open }: { enabled: ModuleId[]; open: (id: M
     return (
       <section aria-label="Media controls">
         <div className="quiet">
-          <LiveFace />
-          <div><h2>Nothing playing</h2><p>Start a song in Spotify, a browser or any media app and it shows up here.</p></div>
-        </div>
+          <div className="quiet-copy"><h2>Nothing playing</h2><p>Play a song and it shows up here.</p></div>
         {jumps.length > 0 && <div className="jumps">
           {jumps.map(([id, label, icon]) =>
             <button className="small-button" key={id} title={moduleNames[id]} onClick={() => open(id)}><Icon name={icon} size={15} />{label}</button>)}
         </div>}
+        </div>
       </section>
     )
   }
@@ -101,17 +82,42 @@ export function MediaView({ enabled, open }: { enabled: ModuleId[]; open: (id: M
   )
 }
 
+const bars = Array.from({ length: 8 }, (_, index) => index)
+
+/** The same eight bars as the song-change drop-down, driven by the same levels. */
+function MiniWave({ playing }: { playing: boolean }) {
+  const wave = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const element = wave.current
+    if (!native || !playing || !element) return
+    const listener = ipc.onLevels((bands) => {
+      element.dataset.live = String(!!bands)
+      bars.forEach((index) => {
+        const bar = element.children[index] as HTMLElement
+        bar.style.height = bands ? 4 + 24 * Math.sqrt(Math.min(1, Math.max(0, bands[index] ?? 0))) + 'px' : ''
+      })
+    })
+    return () => {
+      void listener.then((stop) => stop(), () => {})
+      element.dataset.live = 'false'
+      bars.forEach((index) => { (element.children[index] as HTMLElement).style.height = '' })
+    }
+  }, [playing])
+  return <div className="player-wave" data-playing={playing} aria-hidden="true" ref={wave}>{bars.map((index) => <i key={index} />)}</div>
+}
+
 export function MiniMedia({ expand }: { expand: () => void }) {
   const track = useShell((state) => state.track)
   return (
-    <div>
-      <section className="media" onClick={expand}>
-        <Artwork track={track} />
-        <div className="media-copy"><h1>{track.title || 'Nothing playing'}</h1>
-          <p>{track.artist || (track.title ? 'Windows media' : 'Media from Windows appears here')}</p></div>
-        <Transport track={track} />
-      </section>
-      <Progress track={track} />
-    </div>
+    <section className="player" aria-label="Media controls">
+      <button type="button" className="player-open" aria-label="Open BERU" onClick={expand} />
+      <Artwork track={track} size={22} />
+      <div className="player-copy">
+        <h1>{track.title || 'Nothing playing'}</h1>
+        <p>{track.artist || (track.title ? 'Now playing' : 'Click to open BERU')}</p>
+      </div>
+      <MiniWave playing={track.playing} />
+      <Transport track={track} />
+    </section>
   )
 }

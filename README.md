@@ -1,6 +1,6 @@
 # BERU
 
-BERU is a Windows 11 desktop notch. Click the glow at the top center of the primary display to open it. The glow stays visible with playback paused or stopped, subject to the fullscreen setting. Hovering at the top edge opens the mini panel.
+BERU is a Windows 11 desktop notch. Click the glow at the top center of the primary display to open it. The glow stays visible with playback paused or stopped, subject to the fullscreen setting. Hovering at the top edge brings BERU out to peek; while music is playing it opens the small player instead.
 
 ## Run
 

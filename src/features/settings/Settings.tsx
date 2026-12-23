@@ -380,7 +380,7 @@ export function Settings() {
         <Range label="Hover zone" min={50} max={600} step={5} value={config.hoverWidth} suffix=" px" change={(value) => change('hoverWidth', value)} />
         <Range label="Hover delay" min={60} max={1200} step={10} value={config.dwellMs} suffix=" ms" change={(value) => change('dwellMs', value)} />
         <Range label="Notch width" min={420} max={900} step={5} value={config.panelWidth} suffix=" px" change={(value) => change('panelWidth', value)} />
-        <Range label="Maximum height" min={300} max={760} step={5} value={config.panelHeight} suffix=" px" change={(value) => change('panelHeight', value)} />
+        <Range label="Maximum height" min={220} max={760} step={5} value={config.panelHeight} suffix=" px" change={(value) => change('panelHeight', value)} />
         <Toggle label="Hide over fullscreen apps" value={config.hideFullscreen} change={(value) => change('hideFullscreen', value)} />
       </section>
 

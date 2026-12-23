@@ -3,7 +3,7 @@ use super::*;
 use crate::settings::IconStyle;
 use std::f32::consts::PI;
 
-const PEEK: (f32, f32) = (190.0, 40.0);
+const PEEK: (f32, f32) = (190.0, 33.0);
 
 /// How far the head moves, turns and stretches, and how open each eye is.
 #[derive(Clone, Copy)]
@@ -276,7 +276,7 @@ impl Surface {
         let left = (WIDTH - PEEK.0) / 2.0;
         self.rounded(
             rect(left, bottom - PEEK.1 - 16.0, left + PEEK.0, bottom),
-            16.0,
+            14.0,
             alerts::BLACK,
             0.98,
         );
@@ -290,7 +290,7 @@ impl Surface {
         self.face(
             frame,
             (WIDTH / 2.0, bottom - PEEK.1 / 2.0 + 1.0),
-            0.68,
+            0.58,
             pose,
         );
     }

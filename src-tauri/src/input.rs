@@ -9,6 +9,7 @@ use std::{
 };
 use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+    Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONULL},
     System::LibraryLoader::GetModuleHandleW,
     UI::{
         Accessibility::SetWinEventHook,
@@ -240,11 +241,15 @@ unsafe extern "system" fn mouse(code: i32, message: WPARAM, data: LPARAM) -> LRE
             WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN
         )
     {
-        let point = (*(data.0 as *const MSLLHOOKSTRUCT)).pt;
+        let mut point = (*(data.0 as *const MSLLHOOKSTRUCT)).pt;
         let hook = HOOK.get().unwrap();
         let Ok(regions) = hook.regions.try_lock() else {
             return CallNextHookEx(None, code, message, data);
         };
+        if point.y < regions.edge.top {
+            let on_screen = !MonitorFromPoint(point, MONITOR_DEFAULTTONULL).is_invalid();
+            point = settle(point, regions.edge.top, on_screen);
+        }
         let edge = contains(regions.edge, point);
         let panel = regions.panel.is_some_and(|rect| contains(rect, point));
         let has_panel = regions.panel.is_some();
@@ -288,6 +293,19 @@ unsafe extern "system" fn mouse(code: i32, message: WPARAM, data: LPARAM) -> LRE
     CallNextHookEx(None, code, message, data)
 }
 
+/// Pushing the mouse against the top of the screen reports points above it,
+/// where the cursor never goes. Those count as the top row.
+fn settle(point: POINT, top: i32, on_screen: bool) -> POINT {
+    if on_screen {
+        point
+    } else {
+        POINT {
+            y: point.y.max(top),
+            ..point
+        }
+    }
+}
+
 pub fn contains(rect: RECT, point: POINT) -> bool {
     point.x >= rect.left && point.x < rect.right && point.y >= rect.top && point.y < rect.bottom
 }
@@ -315,5 +333,26 @@ pub fn fullscreen(bounds: RECT) -> bool {
             && rect.top <= bounds.top
             && rect.right >= bounds.right
             && rect.bottom >= bounds.bottom
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pushing_past_the_top_of_the_screen_stays_on_the_edge() {
+        let edge = RECT {
+            left: 800,
+            top: 0,
+            right: 1100,
+            bottom: 1,
+        };
+        for y in [0, -1, -40] {
+            assert!(contains(edge, settle(POINT { x: 900, y }, 0, false)));
+        }
+        assert!(!contains(edge, settle(POINT { x: 900, y: 5 }, 0, false)));
+        // A second screen above the notch is a real place.
+        assert!(!contains(edge, settle(POINT { x: 900, y: -40 }, 0, true)));
     }
 }

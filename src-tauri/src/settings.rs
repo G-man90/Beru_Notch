@@ -276,7 +276,7 @@ impl Config {
         self.hover_width = self.hover_width.clamp(50, 600);
         self.dwell_ms = self.dwell_ms.clamp(60, 1200);
         self.panel_width = self.panel_width.clamp(420, 900);
-        self.panel_height = self.panel_height.clamp(300, 760);
+        self.panel_height = self.panel_height.clamp(220, 760);
         self.radius = self.radius.clamp(0, 44);
         self.panel_blur = self.panel_blur.min(50);
         self.opacity = self.opacity.clamp(0.55, 1.0);
