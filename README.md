@@ -2,7 +2,15 @@
 
 BERU is a Windows 11 desktop notch. Click the glow at the top center of the primary display to open it. The glow stays visible with playback paused or stopped, subject to the fullscreen setting. Hovering at the top edge brings BERU out to peek; while music is playing it opens the small player instead.
 
-## Run
+## Install
+
+1. Open the [latest release](https://github.com/G-man90/Beru_Notch/releases/latest).
+2. Download the file that ends in `-setup.exe`. The source code zip does not contain the app.
+3. Open the file to install BERU. The installer is not signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+
+To update, quit BERU from its tray icon, then install the newer version the same way. Your settings are kept.
+
+## Run from source
 
 Install Node.js 22.12 or newer, stable Rust with the Windows MSVC toolchain, and Microsoft C++ Build Tools with a Windows SDK. BERU uses the Microsoft Edge WebView2 Runtime. [Tauri Windows prerequisites](https://v2.tauri.app/start/prerequisites/)
 
@@ -22,6 +30,8 @@ npm run tauri -- build
 ```
 
 The NSIS installer is generated under `src-tauri/target/release/bundle/nsis`. Release builds enable LTO and strip symbols. Debug builds show BERU process CPU and memory in System. Run `npm run dev` to preview the frontend at `http://127.0.0.1:1420`. Add `?view=mini` or `?view=settings` for those views. Windows features require the desktop process.
+
+To publish a version, set the same new number in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`, commit, then push a matching tag such as `v0.2.0`. GitHub Actions runs the tests, builds the installer, and adds it to the Releases page.
 
 ## Windows integrations
 

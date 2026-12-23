@@ -1,0 +1,46 @@
+name: Release
+
+# Push a tag such as v0.1.0 to test, build and publish the Windows installer.
+# A manual run builds the installer without publishing it.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check that the tag matches the app version
+        if: github.ref_type == 'tag'
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) {
+            throw "Tag $env:GITHUB_REF_NAME does not match version $version in src-tauri/tauri.conf.json"
+          }
+      - run: npm ci
+      - run: npm run build
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: npm run tauri -- build
+      - name: Publish the installer
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $setup = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe)
+          if ($setup.Count -ne 1) { throw "Expected one installer, found $($setup.Count)" }
+          $notes = "Download **$($setup[0].Name)** below and open it to install BERU. To update, quit BERU from its tray icon first. Windows may warn that the app is unrecognized because it is not signed: choose **More info**, then **Run anyway**."
+          gh release create $env:GITHUB_REF_NAME $setup[0].FullName --verify-tag --title "BERU $env:GITHUB_REF_NAME" --notes $notes --generate-notes
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
