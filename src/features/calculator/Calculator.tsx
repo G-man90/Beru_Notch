@@ -2,13 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { calculate } from './calculate'
 
 const keys = [
-  { key: 'clear', label: 'AC', title: 'Clear' },
-  { key: '(', label: '(' },
-  { key: ')', label: ')' },
-  { key: 'backspace', label: '⌫', title: 'Backspace' },
   { key: '7', label: '7' }, { key: '8', label: '8' }, { key: '9', label: '9' }, { key: '/', label: '÷', title: 'Divide' },
+  { key: '(', label: '(' }, { key: ')', label: ')' },
   { key: '4', label: '4' }, { key: '5', label: '5' }, { key: '6', label: '6' }, { key: '*', label: '×', title: 'Multiply' },
+  { key: 'backspace', label: '⌫', title: 'Backspace' }, { key: 'clear', label: 'AC', title: 'Clear' },
   { key: '1', label: '1' }, { key: '2', label: '2' }, { key: '3', label: '3' }, { key: '-', label: '−', title: 'Subtract' },
+  { key: '=', label: '=', title: 'Equals' },
   { key: '0', label: '0' }, { key: '.', label: '.', title: 'Decimal point' },
   { key: '%', label: '%', title: 'Percent' }, { key: '+', label: '+', title: 'Add' },
 ]
@@ -23,7 +22,7 @@ export function Calculator({ active }: { active: boolean }) {
   const display = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (active && !document.activeElement?.closest('.page-dots')) display.current?.focus({ preventScroll: true })
+    if (active && !document.activeElement?.matches('.tabs :focus-visible')) display.current?.focus({ preventScroll: true })
   }, [active])
 
   function press(key: string) {
@@ -75,8 +74,7 @@ export function Calculator({ active }: { active: boolean }) {
           setEvaluated(false)
         }
       }}>
-      <div className="calculator-inner">
-        <div className="calculator-header"><h1>Calculator</h1></div>
+      <div>
         <div className="calculator-display" ref={display} tabIndex={0} aria-label="Calculator expression">
           {previous && <div className="calculator-previous">{show(previous)}</div>}
           <output aria-live="polite">{show(expression) || '0'}</output>
@@ -84,10 +82,9 @@ export function Calculator({ active }: { active: boolean }) {
         </div>
         <div className="calculator-keys">
           {keys.map(({ key, label, title }) => (
-            <button type="button" key={key} aria-label={title} className={'*/-+%'.includes(key) ? 'operator' : undefined}
+            <button type="button" key={key} aria-label={title} className={key === '=' ? 'calculator-equals' : '*/-+%'.includes(key) ? 'operator' : undefined}
               onClick={() => press(key)}>{label}</button>
           ))}
-          <button type="button" className="calculator-equals" onClick={() => press('=')} aria-label="Equals">=</button>
         </div>
       </div>
     </section>

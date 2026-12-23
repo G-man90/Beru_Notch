@@ -25,36 +25,30 @@ function percent(value?: number | null) {
   return value == null ? '—' : Math.round(value) + '%'
 }
 
-function Meter({ label, icon, value, detail }: { label: string; icon: IconName; value?: number | null; detail: string }) {
+function Meter({ label, icon, value, note = percent(value) }: { label: string; icon: IconName; value?: number | null; note?: string }) {
   return (
-    <div className="meter">
-      <span><Icon name={icon} size={14} />{label}</span>
-      <strong>{percent(value)}</strong>
-      <small>{detail}</small>
-      <div className="track"><div style={{ transform: 'scaleX(' + Math.min(1, (value ?? 0) / 100) + ')' }} /></div>
+    <div className="row">
+      <Icon name={icon} size={17} /><span className="name short">{label}</span>
+      <div className="meter"><div style={{ transform: 'scaleX(' + Math.min(1, (value ?? 0) / 100) + ')' }} /></div>
+      <output>{note}</output>
     </div>
   )
 }
 
 export function Stats({ stats, kind }: { stats?: StatsSnapshot; kind: 'system' | 'network' }) {
   if (kind === 'network') return (
-    <section className="module">
-      <h2>Network <span className="module-count">Current transfer rates</span></h2>
-      <div className="metric-grid network-rates">
-        <div className="meter"><span><Icon name="arrowDown" size={14} />Download</span><strong>{stats ? rate(stats.download) : '—'}</strong></div>
-        <div className="meter"><span><Icon name="arrowUp" size={14} />Upload</span><strong>{stats ? rate(stats.upload) : '—'}</strong></div>
-      </div>
+    <section>
+      <div className="row"><Icon name="arrowDown" size={17} /><span className="name">Download</span><strong>{stats ? rate(stats.download) : '—'}</strong></div>
+      <div className="row"><Icon name="arrowUp" size={17} /><span className="name">Upload</span><strong>{stats ? rate(stats.upload) : '—'}</strong></div>
     </section>
   )
+  const memory = stats?.memoryTotal ? stats : undefined
   return (
-    <section className="module">
-      <h2>System <span className="module-count">Current usage</span></h2>
-      <div className="metric-grid">
-        <Meter label="CPU" icon="chip" value={stats?.cpu} detail="Processor" />
-        <Meter label="Memory" icon="memory" value={stats?.memoryTotal ? stats.memoryUsed / stats.memoryTotal * 100 : null}
-          detail={stats?.memoryTotal ? (stats.memoryUsed / 1024 ** 3).toFixed(1) + ' / ' + (stats.memoryTotal / 1024 ** 3).toFixed(1) + ' GB' : 'RAM'} />
-        <Meter label="GPU" icon="activity" value={stats?.gpu} detail="Graphics" />
-      </div>
+    <section className="system-meters">
+      <Meter label="Processor" icon="chip" value={stats?.cpu} />
+      <Meter label="Memory" icon="memory" value={memory && memory.memoryUsed / memory.memoryTotal * 100}
+        note={memory && (memory.memoryUsed / 1024 ** 3).toFixed(1) + ' of ' + (memory.memoryTotal / 1024 ** 3).toFixed(1) + ' GB'} />
+      <Meter label="Graphics" icon="activity" value={stats?.gpu} />
     </section>
   )
 }

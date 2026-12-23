@@ -20,14 +20,13 @@ function Session({ session }: { session: AudioSession }) {
   }
 
   return (
-    <div className="mixer-session" data-muted={session.muted}>
-      <label>
-        <span className="session-name" title={session.name}><Icon name="volume" size={14} /><span>{session.name}</span></span>
-        <input className="thin-range" type="range" min="0" max="1" step=".01" value={volume} aria-label={session.name + ' volume'}
-          style={{ '--seek-percent': volume * 100 + '%' } as CSSProperties}
-          onChange={(event) => setDraft(event.target.valueAsNumber)} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
-        <output>{Math.round(volume * 100)}%</output>
-      </label>
+    <div className="row" data-muted={session.muted}>
+      <Icon name="volume" size={17} />
+      <span className="name short" title={session.name}>{session.name}</span>
+      <input className="thin-range" type="range" min="0" max="1" step=".01" value={volume} aria-label={session.name + ' volume'}
+        style={{ '--seek-percent': volume * 100 + '%' } as CSSProperties}
+        onChange={(event) => setDraft(event.target.valueAsNumber)} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
+      <output>{Math.round(volume * 100)}%</output>
       <button className="small-button" aria-label={'Mute ' + session.name} aria-pressed={session.muted}
         onClick={() => request({ type: 'mute', id: session.id, muted: !session.muted })}>{session.muted ? 'Unmute' : 'Mute'}</button>
     </div>
@@ -46,22 +45,21 @@ export function Audio({ mixer, output }: { mixer?: boolean; output?: boolean }) 
 
   return (
     <>
-      {output && <section className="module">
-        <h2>Sound &amp; display <button className="small-button" onClick={() => void ipc.openWindows('sound').catch(report)}>Windows sound</button></h2>
-        <label className="audio-output">
-          <span><Icon name="headphones" size={15} /> Audio output</span>
+      {output && <section>
+        <MasterVolume /><Brightness />
+        <div className="row">
+          <Icon name="headphones" size={17} /><span className="name short">Output</span>
           <select className="select" aria-label="Default audio output" value={audio.defaultOutput}
             disabled={!audio.outputs.length} onChange={(event) => request({ type: 'output', id: event.target.value })}>
             {!audio.outputs.length && <option value="">No audio outputs</option>}
             {audio.outputs.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}
           </select>
-        </label>
-        <div className="display-controls"><MasterVolume /><Brightness /></div>
+          <button className="small-button" onClick={() => void ipc.openWindows('sound').catch(report)}>Windows sound</button>
+        </div>
       </section>}
-      {mixer && <section className="module">
-        <h2>App mixer {audio.sessions.length > 0 && <span className="module-count">{audio.sessions.length} active {audio.sessions.length === 1 ? 'app' : 'apps'}</span>}</h2>
+      {mixer && <section>
         {audio.sessions.length ? audio.sessions.map((session) => <Session session={session} key={session.id} />)
-          : <p className="empty">Active audio apps appear here.</p>}
+          : <p className="empty">Apps that play sound appear here.</p>}
       </section>}
     </>
   )

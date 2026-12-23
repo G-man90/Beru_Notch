@@ -1,15 +1,13 @@
-import { useEffect, useState, type CSSProperties } from 'react'
-import { ipc, type MediaAction, type Track } from '../../ipc'
-import { report, useShell } from '../../store/shell'
-import { Icon, IconButton } from '../../ui/Icon'
-import { Wave } from './Wave'
+import { useEffect, useState } from 'react'
+import { moduleNames, type ModuleId, type Track } from '../../ipc'
+import { useShell } from '../../store/shell'
+import { BrandMark } from '../../ui/BrandMark'
+import { Icon, IconButton, type IconName } from '../../ui/Icon'
+import { currentPosition, mediaAction } from './playback'
+import { Seek } from './Seek'
 
-export function Artwork({ track, size = 26 }: { track: Track; size?: number }) {
+function Artwork({ track, size = 26 }: { track: Track; size?: number }) {
   return <div className="art">{track.cover ? <img src={track.cover} alt="" /> : <Icon name="music" size={size} />}</div>
-}
-
-export function mediaAction(action: MediaAction) {
-  void ipc.mediaControl(action).catch(report)
 }
 
 function sourceName(id: string) {
@@ -22,13 +20,13 @@ function sourceName(id: string) {
   return id.split(/[\\/]/).pop()?.split('!')[0].replace(/\.exe$/i, '') || 'Windows media'
 }
 
-function SourceBadge({ track }: { track: Track }) {
+function Source({ track }: { track: Track }) {
   if (!track.sources.length && !track.source) return null
   const name = sourceName(track.source)
   const glyph = name === 'Spotify' ? 'streaming' : /edge|chrome|firefox|brave/i.test(name) ? 'browser' : 'music'
   return (
-    <label className="media-source" data-source={glyph} title={name}>
-      <Icon name={glyph} size={12} />
+    <label className="media-source" title="Choose the media source">
+      <Icon name={glyph} size={14} /><span>{name}</span>
       <select aria-label="Media source" value={track.preferredSource ?? ''}
         onChange={(event) => mediaAction({ type: 'source', id: event.target.value || null })}>
         <option value="">Automatic · {name}</option>
@@ -38,89 +36,79 @@ function SourceBadge({ track }: { track: Track }) {
   )
 }
 
-export function Transport({ track }: { track: Track }) {
+function Transport({ track }: { track: Track }) {
   return (
     <div className="transport" onClick={(event) => event.stopPropagation()}>
-      <IconButton icon="prev" title="Previous track" click={() => mediaAction({ type: 'previous' })} disabled={!track.canPrevious} />
-      <IconButton icon={track.playing ? 'pause' : 'play'} title={track.playing ? 'Pause' : 'Play'}
+      <IconButton icon="prev" solid title="Previous track" click={() => mediaAction({ type: 'previous' })} disabled={!track.canPrevious} />
+      <IconButton icon={track.playing ? 'pause' : 'play'} solid={!track.playing} title={track.playing ? 'Pause' : 'Play'}
         click={() => mediaAction({ type: 'toggle' })} disabled={!track.canToggle} />
-      <IconButton icon="next" title="Next track" click={() => mediaAction({ type: 'next' })} disabled={!track.canNext} />
+      <IconButton icon="next" solid title="Next track" click={() => mediaAction({ type: 'next' })} disabled={!track.canNext} />
     </div>
   )
 }
 
-function formatTime(seconds: number) {
-  const total = Math.floor(Math.max(0, seconds))
-  return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0')
-}
-
-function currentPosition(track: Track) {
-  const elapsed = track.playing ? Math.max(0, Date.now() - track.updatedAt) / 1000 * track.rate : 0
-  return Math.min(Math.max(track.start, track.position + elapsed), Math.max(track.start, track.end))
-}
-
-export function Progress({ track, seek = false }: { track: Track; seek?: boolean }) {
-  const [position, setPosition] = useState(() => currentPosition(track))
+function Progress({ track }: { track: Track }) {
   const mode = useShell((state) => state.mode)
-  const [scrub, setScrub] = useState<number>()
-  useEffect(() => {
-    setScrub(undefined)
-    setPosition(currentPosition(track))
-    if (!track.playing || mode === 'idle' || track.end <= track.start) return
-    const interval = window.setInterval(() => setPosition(currentPosition(track)), 250)
-    return () => window.clearInterval(interval)
-  }, [track, mode])
-
+  const [, tick] = useState(0)
   const duration = Math.max(0, track.end - track.start)
-  const shownPosition = scrub ?? position
-  const percent = duration ? Math.min(1, Math.max(0, (shownPosition - track.start) / duration)) : 0
-
-  function commit() {
-    if (scrub === undefined) return
-    setPosition(scrub)
-    setScrub(undefined)
-    mediaAction({ type: 'seek', seconds: scrub })
-  }
-
-  if (!seek) return <div className="track" role="progressbar" aria-label="Playback progress" aria-valuenow={Math.round(percent * 100)}><div style={{ transform: 'scaleX(' + percent + ')' }} /></div>
-
+  useEffect(() => {
+    if (!track.playing || mode === 'idle' || !duration) return
+    const interval = window.setInterval(() => tick((count) => count + 1), 250)
+    return () => window.clearInterval(interval)
+  }, [track.playing, mode, duration])
+  const share = duration ? Math.min(1, (currentPosition(track) - track.start) / duration) : 0
   return (
-    <div className="scrubber">
-      <time aria-label="Elapsed time">{formatTime(shownPosition - track.start)}</time>
-      <input aria-label="Playback position" type="range" min={track.start} max={Math.max(track.end, track.start + 1)}
-        style={{ '--seek-percent': percent * 100 + '%' } as CSSProperties}
-        step={.1} value={shownPosition} disabled={!track.canSeek || duration === 0}
-        onChange={(event) => setScrub(event.target.valueAsNumber)} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
-      <time aria-label="Time remaining">−{formatTime(track.end - shownPosition)}</time>
+    <div className="track" role="progressbar" aria-label="Playback progress" aria-valuenow={Math.round(share * 100)}>
+      <div style={{ transform: 'scaleX(' + share + ')' }} />
     </div>
   )
 }
 
-export function MediaCard({ expanded, expand }: { expanded: boolean; expand: () => void }) {
+const shortcuts: [ModuleId, string, IconName][] = [
+  ['output', 'Sound', 'volume'], ['alarm', 'Alarm', 'timer'], ['clipboard', 'Clipboard', 'clipboard'],
+]
+
+export function MediaView({ enabled, open }: { enabled: ModuleId[]; open: (id: ModuleId) => void }) {
   const track = useShell((state) => state.track)
-  const artist = track.artist || (track.title ? 'Windows media' : 'Media from Windows appears here')
-  if (expanded) {
+  if (!track.title) {
+    const jumps = shortcuts.filter(([id]) => enabled.includes(id))
     return (
-      <section className="media-feature" aria-label="Media controls" data-playing={track.playing}>
-        <div className="media-feature-title">
-          <div className="media-cover"><Artwork track={track} /><SourceBadge track={track} /></div>
-          <div className="media-copy">
-            <h1 title={track.title}>{track.title || 'Nothing playing'}</h1>
-            <p title={artist}>{artist}</p>
-            {track.album && <p className="media-album" title={track.album}>{track.album}</p>}
-          </div>
-          {track.playing && <Wave />}
+      <section aria-label="Media controls">
+        <div className="quiet">
+          <BrandMark />
+          <div><h2>Nothing playing</h2><p>Start a song in Spotify, a browser or any media app and it shows up here.</p></div>
         </div>
-        <Progress track={track} seek />
-        <Transport track={track} />
+        {jumps.length > 0 && <div className="jumps">
+          {jumps.map(([id, label, icon]) =>
+            <button className="small-button" key={id} title={moduleNames[id]} onClick={() => open(id)}><Icon name={icon} size={15} />{label}</button>)}
+        </div>}
       </section>
     )
   }
+  const artist = track.artist || 'Windows media'
+  return (
+    <section aria-label="Media controls">
+      <div className="now">
+        <Artwork track={track} size={34} />
+        <div className="now-copy">
+          <h2 title={track.title}>{track.title}</h2>
+          <p title={track.album ? artist + ' · ' + track.album : artist}>{artist}</p>
+          <div className="now-controls"><Transport track={track} /><Source track={track} /></div>
+        </div>
+      </div>
+      <Seek track={track} />
+    </section>
+  )
+}
+
+export function MiniMedia({ expand }: { expand: () => void }) {
+  const track = useShell((state) => state.track)
   return (
     <div>
       <section className="media" onClick={expand}>
         <Artwork track={track} />
-        <div className="media-copy"><h1>{track.title || 'Nothing playing'}</h1><p>{artist}</p></div>
+        <div className="media-copy"><h1>{track.title || 'Nothing playing'}</h1>
+          <p>{track.artist || (track.title ? 'Windows media' : 'Media from Windows appears here')}</p></div>
         <Transport track={track} />
       </section>
       <Progress track={track} />

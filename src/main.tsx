@@ -4,7 +4,7 @@ import { useShell, report } from './store/shell'
 import { Panel, act } from './ui/Panel'
 import { Settings } from './features/settings/Settings'
 import { applyTheme } from './theme/applyTheme'
-import { BrandMark } from './ui/Icon'
+import { BrandMark } from './ui/BrandMark'
 import './theme/theme.css'
 
 const view = new URLSearchParams(location.search).get('view')

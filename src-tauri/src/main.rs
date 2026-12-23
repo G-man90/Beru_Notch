@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod alarm;
 mod art;
 mod audio;
 mod bluetooth;
@@ -7,12 +8,13 @@ mod brightness;
 mod clipboard;
 mod color;
 mod desktop;
-mod focus;
+mod downloads;
 mod input;
 mod loopback;
 mod media;
 mod native_flyout;
 mod overlay;
+mod power;
 mod quick;
 mod settings;
 mod stats;
@@ -131,8 +133,8 @@ async fn clipboard_thumbnail(app: tauri::AppHandle, id: String) -> Result<String
 }
 
 #[tauri::command]
-fn focus_timer(focus: State<'_, focus::Focus>, action: Option<focus::Action>) -> focus::Snapshot {
-    focus.update(action)
+fn quick_alarm(alarm: State<'_, alarm::Alarm>, action: Option<alarm::Action>) -> alarm::Snapshot {
+    alarm.update(action)
 }
 
 #[tauri::command]
@@ -211,6 +213,10 @@ fn main() {
             let bluetooth = bluetooth::Bluetooth::start(app.handle().clone())?;
             app.manage(brightness::Brightness::default());
             brightness::watch(app.handle().clone(), shell.clone())?;
+            power::watch(app.handle().clone(), shell.clone())?;
+            if let Ok(folder) = app.path().download_dir() {
+                downloads::watch(app.handle().clone(), shell.clone(), folder)?;
+            }
             let audio = audio::Audio::start(app.handle().clone(), shell)?;
             let stats = stats::Stats::start(app.handle().clone())?;
             app.manage(media);
@@ -218,8 +224,10 @@ fn main() {
             app.manage(stats);
             app.manage(clipboard);
             app.manage(bluetooth);
-            app.manage(focus::Focus::new(move |phase| alerts.focus_finished(phase)));
-            focus::watch(app.handle().clone())?;
+            app.manage(alarm::Alarm::new(move |alarm, ring_changed| {
+                alerts.alarm(alarm, ring_changed)
+            }));
+            alarm::watch(app.handle().clone())?;
 
             let panel = MenuItem::with_id(app, "panel", "Open BERU", true, None::<&str>)?;
             let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
@@ -266,7 +274,7 @@ fn main() {
             clipboard_snapshot,
             clipboard_action,
             clipboard_thumbnail,
-            focus_timer,
+            quick_alarm,
             bluetooth_snapshot,
             bluetooth_set,
             windows_settings,

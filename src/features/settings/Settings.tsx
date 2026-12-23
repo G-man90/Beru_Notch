@@ -1,7 +1,8 @@
 import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ipc, moduleNames, native, type Config, type ModuleId, type Track } from '../../ipc'
 import { report, useShell } from '../../store/shell'
-import { BrandMark, Icon, type IconName } from '../../ui/Icon'
+import { BrandMark } from '../../ui/BrandMark'
+import { Icon, type IconName } from '../../ui/Icon'
 import { moduleIcons } from '../../ui/Panel'
 import { ColorPicker } from './ColorPicker'
 
@@ -9,6 +10,7 @@ const pages = [
   { id: 'notch', label: 'Notch', detail: 'Position, size, and hover behavior', icon: 'expand' },
   { id: 'appearance', label: 'Appearance', detail: 'Theme, backgrounds, and accents', icon: 'monitor' },
   { id: 'glow', label: 'Audio glow', detail: 'Color, response, and glow shape', icon: 'sun' },
+  { id: 'icon', label: 'Icon', detail: "The colors of BERU's face", icon: 'face' },
   { id: 'modules', label: 'Modules', detail: 'Choose which pages to show and in what order', icon: 'grid' },
 ] as const satisfies readonly { id: string; label: string; detail: string; icon: IconName }[]
 
@@ -18,7 +20,25 @@ const visualizers = {
   oscilloscope: ['Oscilloscope', 'A thin trace draws the waveform of the playing audio.'],
 } as const
 
-const glowProfiles: Record<Exclude<Config['glowStyle'], keyof typeof visualizers>, string> = {
+const patterns = {
+  equalizer: ['Equalizer', 'Slim bars hang from the edge, bass on the left and treble on the right.'],
+  led_blocks: ['LED blocks', 'Rows of small blocks light up like a hi-fi level display.'],
+  beads: ['Beads', 'A string of dots swells with each part of the sound.'],
+  helix: ['Helix', 'Two strands twist around each other and open up when the music gets louder.'],
+  comet: ['Comet', 'A bright head glides from side to side with a fading tail.'],
+  ripple: ['Ripple', 'Pulses travel out from the centre and grow with the bass.'],
+  aurora: ['Aurora', 'Soft layers of light drift across each other.'],
+  sparks: ['Sparks', 'Small sparks fall from the edge, more brightly where the music is strong.'],
+} as const
+
+const descriptions: Partial<Record<Config['glowStyle'], readonly [string, string]>> = { ...visualizers, ...patterns }
+
+/** Sample levels, from bass to treble, for the still preview shapes. */
+const sampleLevels = [.95, .8, .55, .4, .6, .75, .5, .3, .45, .6, .35, .2]
+const helix = (side: number) => Array.from({ length: 41 }, (_, i) =>
+  (i ? 'L' : 'M') + i * 4 + ' ' + (9 + side * Math.sin(i / 40 * Math.PI * 5) * 6 * Math.sin(i / 40 * Math.PI)).toFixed(1)).join('')
+
+const glowProfiles: Record<Exclude<Config['glowStyle'], keyof typeof visualizers | keyof typeof patterns>, string> = {
   single: 'M0 0H160V4Q160 6 158 6H2Q0 6 0 4Z',
   mirrored: 'M0 0H160V4C148 4 144 8 130 8S111 5 105 5 95 12 80 12 65 5 55 5 44 8 30 8 12 4 0 4Z',
   spectrum: 'M0 0H160V4C144 4 144 8 130 8S117 5 106 5 94 12 83 12 74 5 62 5 49 10 39 10 30 6 18 6 10 4 0 4Z',
@@ -47,10 +67,57 @@ function GlowPreviewShape({ style, fill }: { style: Config['glowStyle']; fill: s
         <path className="preview-scope" d="M0 9L12 9 19 7 25 10 31 7 38 8 44 12 50 3 55 12 60 8 66 10 72 5 77 16 83 2 89 12 94 5 101 10 108 8 114 14 119 6 126 9 133 7 140 10 147 9 160 9"
           fill="none" stroke={fill} strokeWidth="1.8" strokeLinejoin="round" />
       </g>
+    case 'equalizer':
+      return <g className="preview-visualizer" fill={fill}>
+        {sampleLevels.map((level, i) => <rect key={i} className="preview-bar" x={i * 13.6 + 2} width="5" height={4 + level * 13} rx="2" />)}
+      </g>
+    case 'led_blocks':
+      return <g className="preview-visualizer" fill={fill}>
+        {sampleLevels.map((level, i) => [0, 1, 2, 3].map((row) =>
+          <rect key={i + '-' + row} x={i * 13.6} y={row * 4.4} width="10" height="3.2" rx=".8" opacity={level * 4 > row ? 1 : .18} />))}
+      </g>
+    case 'beads':
+      return <g className="preview-visualizer" fill={fill}>
+        {sampleLevels.map((level, i) => <circle key={i} className="preview-bar" cx={i * 13.6 + 5} cy="8" r={2 + level * 4} opacity={.5 + level / 2} />)}
+      </g>
+    case 'helix':
+      return <g className="preview-visualizer" fill="none" stroke={fill} strokeWidth="2">
+        <path className="preview-scope" d={helix(-1)} opacity=".6" /><path className="preview-scope" d={helix(1)} />
+      </g>
+    case 'comet':
+      return <g className="preview-visualizer" fill={fill}>
+        <rect width="160" height="2" rx="1" opacity=".3" />
+        <path d="M24 8L112 3V13Z" opacity=".25" /><path d="M66 8L112 3V13Z" opacity=".45" /><circle cx="112" cy="8" r="5.5" />
+      </g>
+    case 'ripple':
+      return <g className="preview-visualizer" fill={fill}>
+        <rect width="160" height="2" rx="1" opacity=".35" />
+        {[12, 32, 52, 70].flatMap((offset, i) => [-1, 1].map((side) =>
+          <rect key={side * offset} className="preview-bar" x={80 + side * offset - 4 + i} width={8 - i * 2} height={16 - i * 3.5} rx={4 - i} opacity={1 - i * .23} />))}
+      </g>
+    case 'aurora':
+      return <g className="preview-visualizer" fill={fill}>
+        <path d="M0 0H160V5C140 5 132 17 112 17S78 5 60 5 28 16 0 7Z" opacity=".35" />
+        <path d="M0 0H160V9C142 14 128 5 104 5S66 14 44 14 16 5 0 5Z" opacity=".45" />
+        <path d="M0 0H160V5C136 4 116 9 92 9S40 4 0 4Z" opacity=".7" />
+      </g>
+    case 'sparks':
+      return <g className="preview-visualizer" fill={fill}>
+        <rect width="160" height="2.6" rx="1.3" opacity=".85" />
+        {sampleLevels.map((level, i) => <circle key={i} cx={i * 13.6 + (i * 7) % 11} cy={6 + (i * 5) % 11} r={1.3 + level * 1.3} opacity={1 - ((i * 5) % 11) / 14} />)}
+      </g>
     default:
       return <path d={glowProfiles[style]} fill={fill} />
   }
 }
+
+const iconStyles = {
+  default: ['Default', 'The original purple.'],
+  accent: ['Match color mode', "Follows the main color of your Audio glow color mode."],
+  custom: ['Custom color', 'One color that you pick.'],
+  gradient: ['Custom gradient', 'Two colors that you pick.'],
+  music_gradient: ['Music gradient', 'Two colors from the album cover. It is purple when nothing is playing.'],
+} as const
 
 function NotchPreview({ config, track, page }: { config: Config; track: Track; page: (typeof pages)[number]['id'] }) {
   const gradientId = useId()
@@ -63,6 +130,7 @@ function NotchPreview({ config, track, page }: { config: Config; track: Track; p
   const modules = config.modules.filter(({ enabled }) => enabled)
   const media = modules.some(({ id }) => id === 'media')
   const previewStyle = {
+    '--art': config.syncColor ? track.albumColor ?? accent : config.accentColor,
     '--accent': config.syncColor ? accent : config.accentColor,
     '--preview-width': Math.round(config.panelWidth * .54) + 'px',
     '--preview-glow-width': Math.round(104 * config.spread) + 'px',
@@ -86,15 +154,16 @@ function NotchPreview({ config, track, page }: { config: Config; track: Track; p
           </svg>
           <div className="preview-toolbar">
             <BrandMark />
-            <div className="preview-tabs">{modules.map(({ id }) => <span key={id} data-active={id === (media ? 'media' : modules[0]?.id)} title={moduleNames[id]}>
-              <Icon name={moduleIcons[id]} size={12} />
-            </span>)}</div>
+            <strong>{moduleNames[media ? 'media' : modules[0]?.id] ?? 'BERU'}</strong>
             <Icon name="pin" size={12} /><Icon name="settings" size={12} /><Icon name="close" size={12} />
           </div>
+          <div className="preview-tabs">{modules.map(({ id }) => <span key={id} data-active={id === (media ? 'media' : modules[0]?.id)} title={moduleNames[id]}>
+            <Icon name={moduleIcons[id]} size={11} />
+          </span>)}</div>
           {media ? <div className="preview-track">
             {track.cover ? <img src={track.cover} alt="" /> : <span className="preview-art"><Icon name="music" size={14} /></span>}
             <div><strong>{track.title || 'Sample track'}</strong><small>{track.artist || 'Artist'}</small></div>
-            <Icon name="prev" size={12} /><Icon name={track.playing ? 'pause' : 'play'} size={14} /><Icon name="next" size={12} />
+            <Icon name="prev" size={12} solid /><Icon name={track.playing ? 'pause' : 'play'} size={14} solid={!track.playing} /><Icon name="next" size={12} solid />
             <span className="preview-seek" />
           </div> : <p className="empty">{modules[0] ? moduleNames[modules[0].id] : 'No enabled views'}</p>}
         </div>
@@ -254,12 +323,15 @@ export function Settings() {
           <optgroup label="Audio visualizers">
             {Object.entries(visualizers).map(([id, [label]]) => <option key={id} value={id}>{label}</option>)}
           </optgroup>
+          <optgroup label="Patterns">
+            {Object.entries(patterns).map(([id, [label]]) => <option key={id} value={id}>{label}</option>)}
+          </optgroup>
           <optgroup label="Shaped glows">
             <option value="single">Single bar</option><option value="mirrored">Mirrored</option><option value="spectrum">Spectrum</option>
             <option value="wave">Wave</option><option value="pulse">Pulse</option><option value="sweep">Sweep</option>
           </optgroup>
         </Select>
-        {config.glowStyle in visualizers && <p className="muted">{visualizers[config.glowStyle as keyof typeof visualizers][1]}</p>}
+        {descriptions[config.glowStyle] && <p className="muted">{descriptions[config.glowStyle]![1]}</p>}
         {config.glowMode === 'music_gradient' && <p className="muted">Choose the start color below. The end color follows the music.</p>}
         <ColorPicker value={config.glowColor} change={(value) => change('glowColor', value)} />
         <div className="favorites">
@@ -283,6 +355,24 @@ export function Settings() {
         <Toggle label="Sync everything to glow color" value={config.syncColor} change={(value) => change('syncColor', value)} />
       </section>
 
+      <section className="settings-card" hidden={page.id !== 'icon'}>
+        <h2>Icon color</h2>
+        <div className="icon-setting">
+          <BrandMark />
+          <div>
+            <Select label="Color" value={config.iconStyle} change={(value) => change('iconStyle', value)}>
+              {Object.entries(iconStyles).map(([id, [label]]) => <option key={id} value={id}>{label}</option>)}
+            </Select>
+            <p className="muted">{iconStyles[config.iconStyle][1]}</p>
+          </div>
+        </div>
+        {config.iconStyle === 'custom' && <ColorPicker value={config.iconColor} change={(value) => change('iconColor', value)} />}
+        {config.iconStyle === 'gradient' && <div className="color-inline">
+          <label>Top color <input type="color" value={config.iconColor} onChange={(event) => change('iconColor', event.target.value)} /></label>
+          <label>Bottom color <input type="color" value={config.iconTo} onChange={(event) => change('iconTo', event.target.value)} /></label>
+        </div>}
+      </section>
+
       <section className="settings-card" hidden={page.id !== 'notch'}>
         <h2>Panel &amp; hover</h2>
         <Range label="Hover zone" min={50} max={600} step={5} value={config.hoverWidth} suffix=" px" change={(value) => change('hoverWidth', value)} />
@@ -292,9 +382,15 @@ export function Settings() {
         <Toggle label="Hide over fullscreen apps" value={config.hideFullscreen} change={(value) => change('hideFullscreen', value)} />
       </section>
 
+      <section className="settings-card" hidden={page.id !== 'notch'}>
+        <h2>Alerts</h2>
+        <Toggle label="Battery and charging alerts" value={config.batteryAlerts} change={(value) => change('batteryAlerts', value)} />
+        <Toggle label="Show downloads in the notch" value={config.downloadProgress} change={(value) => change('downloadProgress', value)} />
+      </section>
+
       <section className="settings-card" hidden={page.id !== 'modules'}>
         <h2>Notch views</h2>
-        <p className="empty">The top buttons, side dots, and scroll navigation follow this order. Uncheck a module to hide it.</p>
+        <p className="empty">The icon row and scroll navigation follow this order. Uncheck a module to hide it.</p>
         <div className="module-settings">
           {config.modules.map((item, index) => (
             <div className="module-setting" key={item.id} draggable

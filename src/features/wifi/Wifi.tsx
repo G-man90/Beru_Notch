@@ -67,40 +67,30 @@ export function Wifi() {
     : statusText(state)
   const settings = () => void ipc.openWindows('wifi').catch((reason: unknown) => setError(String(reason)))
   return (
-    <section className="module wifi-module" aria-label="Wi-Fi controls">
-      <h2>Wi-Fi <button className="small-button" disabled={!native} onClick={settings}>Windows settings</button></h2>
-      <div className="wifi-controls">
-        <div className="device-label">
-          <Icon name="network" size={16} />
-          <div>{ssid && <strong className="wifi-name" title={ssid}>{ssid}</strong>}
-            <span role="status" className={status === 'Connected' ? 'connected' : undefined}>{status}</span>
-          </div>
-        </div>
+    <section aria-label="Wi-Fi controls">
+      <div className="row">
+        <Icon name="network" size={17} /><span className="name" title={ssid}>{ssid ?? 'Wi-Fi'}</span>
+        <small role="status">{status}</small>
         {on && state?.connected && <button className="small-button" disabled={busy !== null} onClick={() => void run({ type: 'disconnect' })}>Disconnect</button>}
         {canPower && <button className="small-button" aria-label="Wi-Fi power" aria-pressed={on}
           disabled={busy !== null} onClick={() => void run({ type: 'power', enabled: !on })}>{on ? 'On' : 'Off'}</button>}
       </div>
-      {on && <div className="wifi-caption"><span>Nearby networks</span>
-        <button className="small-button" disabled={busy !== null} onClick={() => void run({ type: 'scan' })}>Scan</button>
-      </div>}
-      {on && nearby && (
-        <>
-          {nearby.length === 0 ? <p className="wifi-note">No other networks found.</p> :
-            <ul className="wifi-networks" aria-label="Nearby Wi-Fi networks">
-              {nearby.map((item, index) => (
-                <li key={index}>
-                  <div className="device-label"><Icon name="network" size={15} /><div>
-                    <strong className="wifi-name" title={item.name}>{item.name}</strong>
-                    <small>{item.secured ? 'Secured' : 'Open'} · {item.signal}%</small>
-                  </div></div>
-                  {item.profile ? <button className="small-button" disabled={busy !== null} aria-label={'Connect to ' + item.name}
-                      onClick={() => { if (item.profile) void run({ type: 'connect', profile: item.profile }) }}>Connect</button> : null}
-                </li>
-              ))}
-            </ul>}
-          {nearby.some((item) => !item.profile) && <p className="wifi-note">Open Windows settings to join a new network.</p>}
-        </>
-      )}
+      {on && nearby && (nearby.length === 0 ? <p className="empty">No other networks found.</p> :
+        <ul className="module-list wifi-networks" aria-label="Nearby Wi-Fi networks">
+          {nearby.map((item, index) => (
+            <li className="row" key={index}>
+              <Icon name="network" size={17} /><span className="name" title={item.name}>{item.name}</span>
+              <small>{item.secured ? 'Secured' : 'Open'}, {item.signal}%</small>
+              {item.profile ? <button className="small-button" disabled={busy !== null} aria-label={'Connect to ' + item.name}
+                onClick={() => { if (item.profile) void run({ type: 'connect', profile: item.profile }) }}>Connect</button> : null}
+            </li>
+          ))}
+        </ul>)}
+      <div className="module-foot">
+        {on && nearby?.some((item) => !item.profile) && <small>Join new networks in Windows settings.</small>}
+        {on && <button className="small-button" disabled={busy !== null} onClick={() => void run({ type: 'scan' })}>Scan</button>}
+        <button className="small-button" disabled={!native} onClick={settings}>Windows settings</button>
+      </div>
       {error && <p className="wifi-error" role="alert">{error}</p>}
     </section>
   )

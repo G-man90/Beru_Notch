@@ -1,21 +1,22 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'framer-motion'
 import { ipc, moduleNames, native, type Action, type BatteryStatus, type ModuleId } from '../ipc'
 import { report, useShell } from '../store/shell'
-import { BrandMark, Icon, IconButton, type IconName } from './Icon'
-import { MediaCard } from '../features/media/Media'
+import { BrandMark } from './BrandMark'
+import { Icon, IconButton, type IconName } from './Icon'
+import { MediaView, MiniMedia } from '../features/media/Media'
 import { Audio } from '../features/audio/Audio'
 import { Stats, DebugStats, useStats } from '../features/stats/Stats'
 import { Bluetooth } from '../features/bluetooth/Bluetooth'
 import { Calculator } from '../features/calculator/Calculator'
 import { Clipboard } from '../features/clipboard/Clipboard'
-import { Focus } from '../features/focus/Focus'
+import { Alarm } from '../features/alarm/Alarm'
 import { Wifi } from '../features/wifi/Wifi'
 
 export const moduleIcons: Record<ModuleId, IconName> = {
   media: 'music', system: 'activity', network: 'traffic', quick: 'bolt',
-  output: 'volume', mixer: 'settings', bluetooth: 'bluetooth', wifi: 'network',
-  clipboard: 'clipboard', focus: 'timer', calculator: 'calculator',
+  output: 'volume', mixer: 'mixer', bluetooth: 'bluetooth', wifi: 'network',
+  clipboard: 'clipboard', alarm: 'timer', calculator: 'calculator',
 }
 
 export function act(action: Action) {
@@ -35,17 +36,15 @@ function Battery({ battery }: { battery?: BatteryStatus | null }) {
   )
 }
 
-function QuickActions({ openCalculator, openSound }: { openCalculator?: () => void; openSound?: () => void }) {
+function QuickActions({ enabled, open }: { enabled: ModuleId[]; open: (id: ModuleId) => void }) {
   return (
-    <section className="module" aria-label="Quick actions">
-      <h2>Quick actions</h2>
-      <div className="quick-module">
-        {openCalculator && <button onClick={openCalculator}><Icon name="calculator" size={17} /><span>Calculator<small>Open keypad</small></span></button>}
-        {openSound && <button onClick={openSound}><Icon name="volume" size={17} /><span>Sound &amp; display<small>Volume and brightness</small></span></button>}
-        <button title="Open Do Not Disturb settings" onClick={() => void ipc.openWindows('notifications').catch(report)}>
-          <Icon name="moon" size={17} /><span>Do Not Disturb<small>Windows settings</small></span><Icon name="external" size={12} />
-        </button>
-      </div>
+    <section aria-label="Quick actions">
+      {enabled.includes('calculator') && <div className="row"><Icon name="calculator" size={17} /><span className="name">Calculator</span>
+        <button className="small-button" aria-label="Open Calculator" onClick={() => open('calculator')}>Open</button></div>}
+      {enabled.includes('output') && <div className="row"><Icon name="volume" size={17} /><span className="name">Sound &amp; display</span>
+        <button className="small-button" aria-label="Open Sound &amp; display" onClick={() => open('output')}>Open</button></div>}
+      <div className="row"><Icon name="moon" size={17} /><span className="name">Do Not Disturb</span>
+        <button className="small-button" title="Open Do Not Disturb settings" onClick={() => void ipc.openWindows('notifications').catch(report)}>Windows settings</button></div>
     </section>
   )
 }
@@ -68,22 +67,21 @@ function PanelContents({ expanded }: { expanded: boolean }) {
   const pinned = useShell((state) => state.pinned)
   const error = useShell((state) => state.error)
   const modules = useShell((state) => state.config.modules)
-  const albumColor = useShell((state) => state.track.albumColor)
+  // The album sets the panel's colour, unless the accent is set by hand in Settings.
+  const art = useShell(({ config, track, accent }) => !config.syncColor ? config.accentColor
+    : track.title ? track.albumColor ?? accent ?? config.glowColor : '#6d5a86')
   const reduced = useReducedMotion()
   const stats = useStats()
   const [view, setView] = useState<ModuleId>('media')
+  const [peek, setPeek] = useState<ModuleId>()
   const active = modules.filter(({ enabled }) => enabled)
+  const enabled = active.map(({ id }) => id)
   const selected = active.some(({ id }) => id === view) ? view : active[0]?.id
   const body = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLElement>(null)
 
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = 0
-    const tab = panel.current?.querySelector<HTMLButtonElement>('.notch-nav [aria-current=page]')
-    const nav = tab?.parentElement
-    if (tab && nav && nav.scrollWidth > nav.clientWidth) {
-      nav.scrollLeft = tab.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2
-    }
   }, [expanded, modules, selected])
 
   useEffect(() => {
@@ -148,7 +146,7 @@ function PanelContents({ expanded }: { expanded: boolean }) {
 
   function widget(id: ModuleId) {
     switch (id) {
-      case 'media': return <MediaCard expanded expand={() => act('expand')} />
+      case 'media': return <MediaView enabled={enabled} open={setView} />
       case 'system': return <Stats stats={stats} kind="system" />
       case 'network': return <Stats stats={stats} kind="network" />
       case 'output': return <Audio output />
@@ -156,12 +154,19 @@ function PanelContents({ expanded }: { expanded: boolean }) {
       case 'bluetooth': return <Bluetooth />
       case 'wifi': return <Wifi />
       case 'clipboard': return <Clipboard />
-      case 'focus': return <Focus />
-      case 'quick': return <QuickActions
-        openCalculator={active.some(({ id }) => id === 'calculator') ? () => setView('calculator') : undefined}
-        openSound={active.some(({ id }) => id === 'output') ? () => setView('output') : undefined} />
+      case 'alarm': return <Alarm />
+      case 'quick': return <QuickActions enabled={enabled} open={setView} />
       case 'calculator': return <Calculator active />
     }
+  }
+
+  function arrow(event: KeyboardEvent<HTMLDivElement>) {
+    const direction = { ArrowRight: 1, ArrowLeft: -1 }[event.key]
+    if (!direction || !selected) return
+    event.preventDefault()
+    const next = (enabled.indexOf(selected) + direction + enabled.length) % enabled.length
+    setView(enabled[next])
+    event.currentTarget.querySelectorAll('button')[next]?.focus({ preventScroll: true })
   }
 
   return (
@@ -175,16 +180,11 @@ function PanelContents({ expanded }: { expanded: boolean }) {
         ? { duration: .29, times: [0, .51, .73, 1], ease: ['easeOut', 'easeInOut', 'easeOut'] }
         : { duration: .14, ease: 'easeOut' }}>
       <main className={'notch ' + (expanded ? 'dashboard' : 'mini')} data-view={expanded ? selected : undefined} ref={panel}
-        style={expanded && selected === 'media' && albumColor ? { '--media-art-color': albumColor } as CSSProperties : undefined}>
+        style={{ '--art': art } as CSSProperties}>
         <header className="notch-head">
-          <div className="notch-head-left">
-            <BrandMark label="BERU" />
-            {expanded && active.length > 0 && <nav className="notch-nav" aria-label="Notch modules">
-              {active.map(({ id }) =>
-                <button type="button" className="icon-button" key={id} aria-label={moduleNames[id]} title={moduleNames[id]}
-                  aria-current={id === selected ? 'page' : undefined} aria-controls="notch-view" onClick={() => setView(id)}><Icon name={moduleIcons[id]} size={15} /></button>)}
-            </nav>}
-          </div>
+          <BrandMark label="BERU" />
+          {expanded && <h1 className="notch-title" data-peek={peek !== undefined && peek !== selected}>
+            {peek ?? selected ? moduleNames[(peek ?? selected)!] : 'BERU'}</h1>}
           <div className="head-actions">
             <Battery battery={stats?.battery} />
             {!expanded && <IconButton icon="expand" title="Expand dashboard" click={() => act('expand')} />}
@@ -194,27 +194,21 @@ function PanelContents({ expanded }: { expanded: boolean }) {
           </div>
         </header>
         {expanded ? (
-          <div className="dashboard-pages">
-            <div className="dashboard-body" id="notch-view" role="region" aria-label={selected ? moduleNames[selected] : 'Notch'} ref={body}>
+          <>
+            {active.length > 1 && <div className="tabs" role="tablist" aria-label="Notch modules"
+              style={{ '--count': active.length } as CSSProperties} onKeyDown={arrow} onPointerLeave={() => setPeek(undefined)}>
+              {active.map(({ id }) =>
+                <button type="button" role="tab" key={id} aria-label={moduleNames[id]} title={moduleNames[id]} aria-controls="notch-view"
+                  aria-selected={id === selected} tabIndex={id === selected ? 0 : -1}
+                  onPointerEnter={() => setPeek(id)} onClick={() => setView(id)}><Icon name={moduleIcons[id]} size={16} /></button>)}
+            </div>}
+            <div className="dashboard-body" id="notch-view" role="tabpanel" aria-label={selected ? moduleNames[selected] : 'Notch'} ref={body}>
               {selected ? <div key={selected} className={'notch-view view-' + selected}>{widget(selected)}</div> :
                 <p className="empty">Choose which views to show in Settings.</p>}
             </div>
-            {active.length > 1 && <nav className="page-dots" aria-label="Module pages">
-              {active.map(({ id }, index) => (
-                <button type="button" key={id} title={moduleNames[id]} aria-label={moduleNames[id]} aria-controls="notch-view"
-                  aria-current={id === selected ? 'page' : undefined} onClick={() => setView(id)} onKeyDown={(event) => {
-                    const direction = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
-                    if (!direction) return
-                    event.preventDefault()
-                    const next = (index + direction + active.length) % active.length
-                    setView(active[next].id)
-                    event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus({ preventScroll: true })
-                  }} />
-              ))}
-            </nav>}
-          </div>
+          </>
         ) : (
-          active.some(({ id }) => id === 'media') ? <MediaCard expanded={false} expand={() => act('expand')} /> :
+          enabled.includes('media') ? <MiniMedia expand={() => act('expand')} /> :
             <button className="small-button mini-open" onClick={() => act('expand')}>Open BERU</button>
         )}
         {expanded && selected === 'system' && <DebugStats stats={stats} />}

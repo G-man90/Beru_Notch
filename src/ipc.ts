@@ -67,15 +67,13 @@ export interface BluetoothDevice {
   lowEnergy: boolean
   held: boolean
 }
-export interface FocusSnapshot {
-  phase: 'focus' | 'break'
+export interface AlarmSnapshot {
+  state: 'idle' | 'running' | 'paused' | 'ringing'
+  lengthMs: number
   remainingMs: number
   deadlineMs: number | null
-  focusMinutes: number
-  breakMinutes: number
-  completed: number
 }
-export type FocusAction = { type: 'start' | 'pause' | 'reset' | 'skip' } | { type: 'durations'; focus: number; rest: number }
+export type AlarmAction = { type: 'start' | 'add'; ms: number } | { type: 'pause' | 'resume' | 'snooze' | 'stop' }
 
 export type WifiRadio = 'unavailable' | 'unknown' | 'blocked' | 'off' | 'on'
 export interface WifiNetwork {
@@ -99,7 +97,7 @@ export type WifiAction =
 export const moduleNames = {
   media: 'Media player', system: 'System', network: 'Network',
   quick: 'Quick actions', output: 'Sound & display', clipboard: 'Clipboard', mixer: 'App mixer',
-  bluetooth: 'Bluetooth', focus: 'Focus timer', calculator: 'Calculator', wifi: 'Wi-Fi',
+  bluetooth: 'Bluetooth', alarm: 'Quick alarm', calculator: 'Calculator', wifi: 'Wi-Fi',
 }
 export type ModuleId = keyof typeof moduleNames
 
@@ -121,6 +119,7 @@ export interface Config {
   modules: { id: ModuleId; enabled: boolean }[]
   glowMode: 'custom' | 'album' | 'music' | 'gradient' | 'music_gradient'
   glowStyle: 'single' | 'mirrored' | 'spectrum' | 'wave' | 'pulse' | 'sweep' | 'level_meter' | 'frequency_lanes' | 'oscilloscope'
+    | 'equalizer' | 'led_blocks' | 'beads' | 'helix' | 'comet' | 'ripple' | 'aurora' | 'sparks'
   glowColor: string
   gradient: string[]
   favorites: string[]
@@ -130,6 +129,11 @@ export interface Config {
   sensitivity: number
   reactive: boolean
   syncColor: boolean
+  iconStyle: 'default' | 'accent' | 'custom' | 'gradient' | 'music_gradient'
+  iconColor: string
+  iconTo: string
+  batteryAlerts: boolean
+  downloadProgress: boolean
 }
 
 export const defaults: Config = {
@@ -139,6 +143,8 @@ export const defaults: Config = {
   modules: (Object.keys(moduleNames) as ModuleId[]).map((id) => ({ id, enabled: true })),
   glowMode: 'album', glowStyle: 'single', glowColor: '#ff9569', gradient: ['#ff9569', '#b797ff'], favorites: [],
   intensity: .95, spread: 1, glowBlur: .65, sensitivity: 1, reactive: true, syncColor: true,
+  iconStyle: 'default', iconColor: '#ff9569', iconTo: '#b797ff',
+  batteryAlerts: true, downloadProgress: true,
 }
 
 export const ipc = {
@@ -169,7 +175,8 @@ export const ipc = {
   bluetooth: () => invoke<BluetoothDevice[]>('bluetooth_snapshot'),
   bluetoothSet: (id: string, connect: boolean) => invoke<void>('bluetooth_set', { id, connect }),
   onBluetooth: (change: (devices: BluetoothDevice[]) => void) => listen<BluetoothDevice[]>('bluetooth', ({ payload }) => change(payload)),
-  focus: (action?: FocusAction) => invoke<FocusSnapshot>('focus_timer', { action }),
+  alarm: (action?: AlarmAction) => invoke<AlarmSnapshot>('quick_alarm', { action }),
+  onAlarm: (change: (alarm: AlarmSnapshot) => void) => listen<AlarmSnapshot>('alarm', ({ payload }) => change(payload)),
   wifi: (action: WifiAction) => invoke<WifiSnapshot>('wifi_control', { action }),
   openWindows: (target: 'sound' | 'bluetooth' | 'wifi' | 'notifications') => invoke<void>('windows_settings', { target }),
   save: (value: Config) => invoke<Config>('save_config', { value }),

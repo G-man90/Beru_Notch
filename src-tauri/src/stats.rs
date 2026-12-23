@@ -35,14 +35,14 @@ pub struct Snapshot {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Battery {
-    percent: Option<u8>,
-    charging: bool,
-    plugged_in: bool,
+pub struct Battery {
+    pub percent: Option<u8>,
+    pub charging: bool,
+    pub plugged_in: bool,
 }
 
 impl Battery {
-    fn read() -> Option<Self> {
+    pub fn read() -> Option<Self> {
         let mut status = SYSTEM_POWER_STATUS::default();
         unsafe {
             GetSystemPowerStatus(&mut status).ok()?;

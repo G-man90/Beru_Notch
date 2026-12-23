@@ -23,6 +23,24 @@ pub enum GlowStyle {
     LevelMeter,
     FrequencyLanes,
     Oscilloscope,
+    Equalizer,
+    LedBlocks,
+    Beads,
+    Helix,
+    Comet,
+    Ripple,
+    Aurora,
+    Sparks,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IconStyle {
+    Default,
+    Accent,
+    Custom,
+    Gradient,
+    MusicGradient,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -56,7 +74,8 @@ pub enum Module {
     Mixer,
     Bluetooth,
     Clipboard,
-    Focus,
+    #[serde(alias = "focus")]
+    Alarm,
     Quick,
     Wifi,
     Calculator,
@@ -74,6 +93,8 @@ pub struct Config {
     pub hover_width: u32,
     pub dwell_ms: u32,
     pub hide_fullscreen: bool,
+    pub battery_alerts: bool,
+    pub download_progress: bool,
     pub panel_width: u32,
     pub panel_height: u32,
     pub theme: Theme,
@@ -97,6 +118,9 @@ pub struct Config {
     pub sensitivity: f32,
     pub reactive: bool,
     pub sync_color: bool,
+    pub icon_style: IconStyle,
+    pub icon_color: String,
+    pub icon_to: String,
 }
 
 impl Default for Config {
@@ -105,6 +129,8 @@ impl Default for Config {
             hover_width: 200,
             dwell_ms: 150,
             hide_fullscreen: true,
+            battery_alerts: true,
+            download_progress: true,
             panel_width: 620,
             panel_height: 300,
             theme: Theme::Dark,
@@ -125,7 +151,7 @@ impl Default for Config {
                 Module::Clipboard,
                 Module::Mixer,
                 Module::Bluetooth,
-                Module::Focus,
+                Module::Alarm,
                 Module::Calculator,
                 Module::Wifi,
             ]
@@ -143,6 +169,9 @@ impl Default for Config {
             sensitivity: 1.0,
             reactive: true,
             sync_color: true,
+            icon_style: IconStyle::Default,
+            icon_color: "#ff9569".into(),
+            icon_to: "#b797ff".into(),
         }
     }
 }
@@ -172,6 +201,14 @@ impl Settings {
 
     pub fn enabled(&self, module: Module) -> bool {
         self.value.lock().unwrap().has(module)
+    }
+
+    pub fn battery_alerts(&self) -> bool {
+        self.value.lock().unwrap().battery_alerts
+    }
+
+    pub fn download_progress(&self) -> bool {
+        self.value.lock().unwrap().download_progress
     }
 
     pub fn save(&self, mut value: Config) -> Result<Config, String> {
@@ -207,6 +244,8 @@ impl Config {
             (&mut self.accent_color, defaults.accent_color),
             (&mut self.background_color, defaults.background_color),
             (&mut self.background_to, defaults.background_to),
+            (&mut self.icon_color, defaults.icon_color),
+            (&mut self.icon_to, defaults.icon_to),
         ] {
             if crate::color::from_hex(value).is_none() {
                 *value = fallback;
@@ -260,11 +299,19 @@ mod tests {
         assert!(value.has(Module::Media));
         value.hover_width = 400;
         settings.save(value.clone()).unwrap();
+        assert_eq!(value.icon_style, IconStyle::Default);
+        value.icon_style = IconStyle::MusicGradient;
+        value.icon_color = "red".into();
         value.glow_color = "#de5414".into();
         settings.save(value).unwrap();
         let reloaded = Settings::load(directory.clone()).get();
         assert_eq!(reloaded.hover_width, 400);
         assert_eq!(reloaded.glow_color, "#de5414");
+        assert_eq!(reloaded.icon_style, IconStyle::MusicGradient);
+        assert_eq!(reloaded.icon_color, "#ff9569");
+        fs::write(&path, br#"{"modules":[{"id":"focus","enabled":false}]}"#).unwrap();
+        let older = Settings::load(directory.clone()).get();
+        assert!(!older.has(Module::Alarm) && older.has(Module::Media));
         fs::remove_file(path).unwrap();
         fs::remove_dir(directory).unwrap();
     }

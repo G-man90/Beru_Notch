@@ -25,6 +25,8 @@ pub enum Event {
     Edge(bool),
     Panel(bool),
     GlowClick,
+    /// A click on the ringing alarm: true for Snooze, false for Stop.
+    AlarmButton(bool),
     Outside,
     Foreground,
     OpenPanel,
@@ -45,6 +47,8 @@ pub enum VolumeKey {
 pub struct HitRegions {
     pub edge: RECT,
     pub glow: Option<RECT>,
+    /// The ringing alarm, its Snooze button, and its Stop button.
+    pub alarm: Option<[RECT; 3]>,
     pub panel: Option<RECT>,
 }
 
@@ -243,6 +247,9 @@ unsafe extern "system" fn mouse(code: i32, message: WPARAM, data: LPARAM) -> LRE
         let panel = regions.panel.is_some_and(|rect| contains(rect, point));
         let has_panel = regions.panel.is_some();
         let glow = regions.glow.is_some_and(|rect| contains(rect, point));
+        let alarm = regions
+            .alarm
+            .map(|rects| rects.map(|rect| contains(rect, point)));
         drop(regions);
 
         let mut hits = hook.hits.lock().unwrap();
@@ -253,6 +260,15 @@ unsafe extern "system" fn mouse(code: i32, message: WPARAM, data: LPARAM) -> LRE
         if hits.1 != panel {
             hits.1 = panel;
             (hook.send)(Event::Panel(panel));
+        }
+        if let Some([true, snooze, stop]) = alarm {
+            if message.0 as u32 == WM_LBUTTONDOWN {
+                GLOW_PRESSED.store(true, Ordering::Relaxed);
+                if snooze || stop {
+                    (hook.send)(Event::AlarmButton(snooze));
+                }
+                return LRESULT(1);
+            }
         }
         if message.0 as u32 == WM_LBUTTONDOWN && glow {
             GLOW_PRESSED.store(true, Ordering::Relaxed);

@@ -2,7 +2,7 @@ use crate::{
     art::Art,
     color::{self, Palette, Rgb},
     desktop::PanelMode,
-    focus::Phase,
+    downloads::Progress,
     loopback::Signal,
     media::Track,
     settings::{Config, GlowStyle},
@@ -10,6 +10,7 @@ use crate::{
 use std::{ffi::c_void, mem::size_of, ptr, sync::Arc};
 use windows::{
     core::{w, Error, Result},
+    Foundation::Numerics::Matrix3x2,
     Win32::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
         Graphics::{
@@ -22,6 +23,11 @@ use windows::{
         UI::WindowsAndMessaging::*,
     },
 };
+
+mod alerts;
+mod patterns;
+
+pub use alerts::{alarm_hits, tab_hit};
 
 const WIDTH: f32 = 340.0;
 const HEIGHT: f32 = 74.0;
@@ -51,12 +57,17 @@ pub fn hit_rect(bounds: RECT, scale: f64, mode: PanelMode, playing: bool, config
 pub enum HudKind {
     Volume { muted: bool },
     Brightness,
-    Timer(Phase),
+    Power { low: bool },
+    Downloaded,
 }
 
 impl HudKind {
     pub fn is_level(self) -> bool {
-        !matches!(self, Self::Timer(_))
+        matches!(self, Self::Volume { .. } | Self::Brightness)
+    }
+
+    pub fn over_fullscreen(self) -> bool {
+        self.is_level() || self == Self::Power { low: true }
     }
 }
 
@@ -101,6 +112,10 @@ unsafe extern "system" fn wnd_proc(window: HWND, message: u32, wp: WPARAM, lp: L
         WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
         WM_CLIPBOARDUPDATE => {
             crate::clipboard::notify();
+            LRESULT(0)
+        }
+        WM_DISPLAYCHANGE | WM_DPICHANGED => {
+            crate::desktop::display_changed();
             LRESULT(0)
         }
         _ => DefWindowProcW(window, message, wp, lp),
@@ -161,20 +176,18 @@ impl Overlay {
         unsafe {
             surface.target.BeginDraw();
             surface.target.Clear(Some(&rgba([0.0; 3], 0.0)));
-            if let Some((hud, opacity)) = frame.hud {
-                surface.hud(hud);
+            if let Some((hud, opacity, elapsed)) = frame.hud {
+                surface.hud(hud, elapsed, frame.downloaded);
                 surface.present(self.hwnd, bounds, opacity)?;
+            } else if let Some(label) = frame.ringing {
+                surface.ringing(label, frame.phase, frame.accent());
+                surface.present(self.hwnd, bounds, 1.0)?;
             } else if let Some(opacity) = frame.pill {
-                let accent = if frame.config.sync_color {
-                    frame.palette.center()
-                } else {
-                    color::from_hex(&frame.config.accent_color)
-                        .unwrap_or_else(|| frame.palette.center())
-                };
-                surface.pill(frame.track, frame.signal, accent);
+                surface.pill(frame.track, frame.signal, frame.accent());
                 surface.present(self.hwnd, bounds, opacity)?;
             } else {
                 surface.glow(&frame);
+                surface.tab(&frame, frame.accent())?;
                 surface.present(self.hwnd, bounds, 1.0)?;
             }
             if !self.visible {
@@ -201,16 +214,34 @@ pub struct Frame<'a> {
     pub signal: Signal,
     pub phase: f32,
     pub pill: Option<f32>,
-    pub hud: Option<(Hud, f32)>,
+    /// The indicator, its opacity, and the seconds since it appeared.
+    pub hud: Option<(Hud, f32, f32)>,
+    /// The name of the last finished download.
+    pub downloaded: &'a str,
+    /// Seconds left, and whether the countdown is paused.
+    pub alarm: Option<(u64, bool)>,
+    pub ringing: Option<&'a str>,
+    pub download: Option<&'a Progress>,
+}
+
+impl Frame<'_> {
+    fn accent(&self) -> Rgb {
+        color::from_hex(&self.config.accent_color)
+            .filter(|_| !self.config.sync_color)
+            .unwrap_or_else(|| self.palette.center())
+    }
 }
 
 struct Surface {
     factory: ID2D1Factory,
     target: ID2D1DCRenderTarget,
     hud_shape: ID2D1PathGeometry,
+    head_shape: ID2D1PathGeometry,
     brush: ID2D1SolidColorBrush,
     title: IDWriteTextFormat,
     detail: IDWriteTextFormat,
+    trailing: IDWriteTextFormat,
+    button: IDWriteTextFormat,
     art: Option<(Arc<Art>, ID2D1Bitmap)>,
     dc: HDC,
     dib: HBITMAP,
@@ -234,6 +265,7 @@ impl Surface {
                 ..Default::default()
             })?;
             let hud_shape = hud_shape(&factory)?;
+            let head_shape = alerts::head_shape(&factory)?;
             let brush = target.CreateSolidColorBrush(&rgba([1.0; 3], 1.0), None)?;
             let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             let text_format = |size, weight| -> Result<_> {
@@ -247,10 +279,22 @@ impl Surface {
                     w!("en-US"),
                 )?;
                 text.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+                text.SetTrimming(
+                    &DWRITE_TRIMMING {
+                        granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                        ..Default::default()
+                    },
+                    &write.CreateEllipsisTrimmingSign(&text)?,
+                )?;
                 Ok(text)
             };
             let title = text_format(14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
             let detail = text_format(10.5, DWRITE_FONT_WEIGHT_NORMAL)?;
+            let trailing = text_format(10.5, DWRITE_FONT_WEIGHT_NORMAL)?;
+            trailing.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING)?;
+            let button = text_format(11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
+            button.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+            button.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
             let dc = CreateCompatibleDC(None);
             if dc.is_invalid() {
                 return Err(Error::from_win32());
@@ -280,9 +324,12 @@ impl Surface {
                 factory,
                 target,
                 hud_shape,
+                head_shape,
                 brush,
                 title,
                 detail,
+                trailing,
+                button,
                 art: None,
                 dc,
                 dib,
@@ -439,13 +486,14 @@ impl Surface {
         });
     }
 
-    unsafe fn hud(&self, hud: Hud) {
+    unsafe fn hud(&self, hud: Hud, elapsed: f32, downloaded: &str) {
         self.brush.SetColor(&rgba([0.018, 0.015, 0.023], 0.98));
         self.target.FillGeometry(&self.hud_shape, &self.brush, None);
         let white = [0.99, 0.99, 1.0];
-        if let HudKind::Timer(finished) = hud.kind {
-            self.timer_alert(finished, white);
-            return;
+        match hud.kind {
+            HudKind::Power { low } => return self.power_alert(low, hud.level, elapsed),
+            HudKind::Downloaded => return self.downloaded_alert(downloaded),
+            HudKind::Volume { .. } | HudKind::Brightness => {}
         }
         let track = rect(64.0, 22.0, 307.0, 29.0);
         self.rounded(track, 3.5, [0.20, 0.19, 0.21], 1.0);
@@ -460,7 +508,7 @@ impl Surface {
         }
         self.brush.SetColor(&rgba(white, 1.0));
         match hud.kind {
-            HudKind::Timer(_) => {}
+            HudKind::Power { .. } | HudKind::Downloaded => {}
             HudKind::Brightness => {
                 let center = point(43.0, 25.5);
                 self.target.DrawEllipse(
@@ -503,41 +551,6 @@ impl Surface {
                     self.lines(&[(49.0, 18.3), (52.0, 21.8), (52.0, 29.2), (49.0, 32.7)]);
                 }
             }
-        }
-    }
-
-    unsafe fn timer_alert(&self, finished: Phase, white: Rgb) {
-        self.brush.SetColor(&rgba(white, 1.0));
-        self.target.DrawEllipse(
-            &D2D1_ELLIPSE {
-                point: point(43.0, 25.5),
-                radiusX: 8.0,
-                radiusY: 8.0,
-            },
-            &self.brush,
-            1.6,
-            None,
-        );
-        self.lines(&[(40.0, 14.0), (46.0, 14.0)]);
-        self.lines(&[(43.0, 20.5), (43.0, 25.5), (46.5, 27.5)]);
-        let (title, detail) = match finished {
-            Phase::Focus => ("Focus finished", "Your break is ready to start"),
-            Phase::Break => ("Break finished", "Your next focus is ready to start"),
-        };
-        for (text, format, top, bottom, color) in [
-            (title, &self.title, 5.0, 25.0, white),
-            (detail, &self.detail, 25.0, 42.0, [0.72, 0.67, 0.68]),
-        ] {
-            let text: Vec<u16> = text.encode_utf16().collect();
-            self.brush.SetColor(&rgba(color, 1.0));
-            self.target.DrawText(
-                &text,
-                format,
-                &rect(64.0, top, 310.0, bottom),
-                &self.brush,
-                D2D1_DRAW_TEXT_OPTIONS_CLIP,
-                DWRITE_MEASURING_MODE_NATURAL,
-            );
         }
     }
 
@@ -684,7 +697,7 @@ impl Surface {
                     }
                 }
             }
-            _ => {}
+            _ => self.pattern_glow(frame, brush, left, right, energy, bands),
         }
         brush.SetOpacity(1.0);
     }
@@ -771,9 +784,14 @@ impl Surface {
 fn glow_profile(style: GlowStyle, bands: [f32; 8], energy: f32, phase: f32) -> Option<[f32; 9]> {
     use std::f32::consts::{PI, TAU};
 
-    if matches!(
+    if !matches!(
         style,
-        GlowStyle::LevelMeter | GlowStyle::FrequencyLanes | GlowStyle::Oscilloscope
+        GlowStyle::Single
+            | GlowStyle::Mirrored
+            | GlowStyle::Spectrum
+            | GlowStyle::Wave
+            | GlowStyle::Pulse
+            | GlowStyle::Sweep
     ) {
         return None;
     }
@@ -933,6 +951,10 @@ mod tests {
                     phase: 0.7,
                     pill: None,
                     hud: None,
+                    downloaded: "",
+                    alarm: None,
+                    ringing: None,
+                    download: None,
                 });
                 surface.target.EndDraw(None, None).unwrap();
 
@@ -989,6 +1011,10 @@ mod tests {
                     phase: 0.0,
                     pill: None,
                     hud: None,
+                    downloaded: "",
+                    alarm: None,
+                    ringing: None,
+                    download: None,
                 });
                 surface.target.EndDraw(None, None).unwrap();
             }
@@ -1047,6 +1073,72 @@ mod tests {
     }
 
     #[test]
+    fn pattern_styles_stay_visible_when_quiet_and_grow_with_the_music() {
+        const SCALE: usize = 4;
+        let size = SIZE {
+            cx: 340 * SCALE as i32,
+            cy: 74 * SCALE as i32,
+        };
+        let surface = Surface::new(size, SCALE as f32).unwrap();
+        let track = Track {
+            playing: true,
+            ..Track::default()
+        };
+        for glow_style in [
+            GlowStyle::Equalizer,
+            GlowStyle::LedBlocks,
+            GlowStyle::Beads,
+            GlowStyle::Helix,
+            GlowStyle::Comet,
+            GlowStyle::Ripple,
+            GlowStyle::Aurora,
+            GlowStyle::Sparks,
+        ] {
+            let config = Config {
+                glow_style,
+                ..Config::default()
+            };
+            let light = |loudness: f32| unsafe {
+                surface.target.BeginDraw();
+                surface.target.Clear(Some(&rgba([0.0; 3], 0.0)));
+                surface.glow(&Frame {
+                    config: &config,
+                    palette: &Palette::default(),
+                    track: &track,
+                    signal: Signal {
+                        energy: loudness,
+                        bands: [loudness; 8],
+                        ..Signal::default()
+                    },
+                    phase: 1.3,
+                    pill: None,
+                    hud: None,
+                    downloaded: "",
+                    alarm: None,
+                    ringing: None,
+                    download: None,
+                });
+                surface.target.EndDraw(None, None).unwrap();
+                let mut bitmap = DIBSECTION::default();
+                let bytes = size_of::<DIBSECTION>() as i32;
+                GetObjectW(surface.dib, bytes, Some(ptr::from_mut(&mut bitmap).cast()));
+                let pixels = std::slice::from_raw_parts(
+                    bitmap.dsBm.bmBits.cast::<u8>(),
+                    bitmap.dsBm.bmWidthBytes as usize * size.cy as usize,
+                );
+                let row = bitmap.dsBm.bmWidthBytes as usize;
+                assert!(pixels[row * 24 * SCALE..].iter().all(|&value| value == 0));
+                pixels
+                    .chunks_exact(4)
+                    .map(|pixel| u64::from(pixel[3]))
+                    .sum::<u64>()
+            };
+            let (quiet, loud) = (light(0.0), light(0.9));
+            assert!(quiet > 0 && loud > quiet * 11 / 10);
+        }
+    }
+
+    #[test]
     fn track_pill_accepts_clicks_on_the_cover_and_title_row() {
         let bounds = RECT {
             left: 0,
@@ -1077,6 +1169,10 @@ mod tests {
             phase: 0.0,
             pill: None,
             hud: None,
+            downloaded: "",
+            alarm: None,
+            ringing: None,
+            download: None,
         };
         unsafe {
             surface.target.BeginDraw();
@@ -1107,13 +1203,14 @@ mod tests {
             HudKind::Brightness,
             HudKind::Volume { muted: false },
             HudKind::Volume { muted: true },
-            HudKind::Timer(Phase::Focus),
-            HudKind::Timer(Phase::Break),
+            HudKind::Power { low: false },
+            HudKind::Power { low: true },
+            HudKind::Downloaded,
         ] {
             unsafe {
                 surface.target.BeginDraw();
                 surface.target.Clear(Some(&rgba([0.0; 3], 0.0)));
-                surface.hud(Hud { kind, level: 65 });
+                surface.hud(Hud { kind, level: 65 }, 0.5, "setup.exe");
                 surface.target.EndDraw(None, None).unwrap();
             }
         }

@@ -31,6 +31,9 @@ const paths = {
   bluetooth: 'M7 7l10 10-5 4V3l5 4L7 17',
   clipboard: 'M9 5H5v16h14V5h-4M9 3h6v4H9z',
   timer: 'M9 3h6m-3 5v5l3 2m5-2a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',
+  face: 'M3 11l3 1L7 3l4 5h2l4-5 1 9 3-1-1 6q-3 4-8 4-5 0-8-4Zm4 1 3 1.2m7-1.2-3 1.2',
+  bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2Zm4 5h4',
+  mixer: 'M6 4v7m0 4v5M12 4v3m0 4v9M18 4v9m0 4v3M4 13h4m2-4h4m2 6h4',
   arrow: 'M5 12h13m-5-5 5 5-5 5',
   pin: 'm8 3 8 0-1 7 3 3v2H6v-2l3-3-1-7Zm4 12v6',
   check: 'm5 12 4 4L19 6',
@@ -38,18 +41,12 @@ const paths = {
 
 export type IconName = keyof typeof paths
 
-const brandMark = new URL('../assets/beru.svg', import.meta.url).href
-
-export function BrandMark({ label = '' }: { label?: string }) {
-  return <img className="brand-mark" src={brandMark} alt={label} />
+export function Icon({ name, size = 18, solid }: { name: IconName; size?: number; solid?: boolean }) {
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill={solid ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>
 }
 
-export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
-  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>
-}
-
-export function IconButton({ icon, title, click, disabled, pressed }: {
-  icon: IconName; title: string; click: () => void; disabled?: boolean; pressed?: boolean
+export function IconButton({ icon, title, click, disabled, pressed, solid }: {
+  icon: IconName; title: string; click: () => void; disabled?: boolean; pressed?: boolean; solid?: boolean
 }) {
-  return <button type="button" className="icon-button" aria-label={title} aria-pressed={pressed} title={title} onClick={click} disabled={disabled}><Icon name={icon} /></button>
+  return <button type="button" className="icon-button" aria-label={title} aria-pressed={pressed} title={title} onClick={click} disabled={disabled}><Icon name={icon} solid={solid} /></button>
 }

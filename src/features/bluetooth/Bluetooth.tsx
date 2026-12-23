@@ -13,22 +13,20 @@ export function Bluetooth() {
   }
   function settings() { void ipc.openWindows('bluetooth').catch(report) }
   return (
-    <section className="module">
-      <h2>Bluetooth <button className="small-button" onClick={settings}>Windows settings</button></h2>
+    <section>
       {!devices.length && <p className="empty">Paired devices appear here.</p>}
-      <div className="bluetooth-list">
+      <div className="module-list">
         {devices.map((device) => (
-          <div className="device" key={device.id}>
-            <div className="device-label"><Icon name="bluetooth" size={15} /><div><strong>{device.name}</strong>
-              <small><span className={device.connected ? 'connected' : undefined}>{device.connected ? 'Connected' : device.held ? 'Connecting' : 'Disconnected'}</span>
-                {device.battery !== null && ' · ' + device.battery + '% battery'}</small>
-            </div></div>
+          <div className="row" key={device.id}>
+            <Icon name="bluetooth" size={17} /><span className="name" title={device.name}>{device.name}</span>
+            <small>{device.connected ? 'Connected' : device.held ? 'Connecting' : 'Not connected'}{device.battery !== null && ', ' + device.battery + '%'}</small>
             {device.held || (device.lowEnergy && !device.connected)
               ? <button className="small-button" disabled={busy !== undefined} onClick={() => connect(device)}>{device.held ? 'Disconnect' : 'Connect'}</button>
-              : <button className="small-button" onClick={settings}>Manage</button>}
+              : <button className="small-button" aria-label={'Manage ' + device.name} onClick={settings}>Manage</button>}
           </div>
         ))}
       </div>
+      <div className="module-foot"><button className="small-button" onClick={settings}>Windows settings</button></div>
     </section>
   )
 }
