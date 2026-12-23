@@ -1,0 +1,5 @@
+{
+  "identifier": "felix",
+  "windows": ["panel", "settings"],
+  "permissions": ["core:event:default"]
+}

@@ -1,0 +1,932 @@
+use crate::{
+    audio::Audio,
+    bluetooth::Bluetooth,
+    brightness::Brightness,
+    color::{self, Palette},
+    input::{self, Event, HitRegions},
+    loopback::{Capture, Signal},
+    media::Track,
+    native_flyout,
+    overlay::{self, Frame, Hud, HudKind, Overlay},
+    settings::{Config, Module, Settings},
+    stats::Stats,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    sync::{
+        mpsc::{self, Receiver, RecvTimeoutError, Sender},
+        Arc, Mutex,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+};
+use windows::Win32::Foundation::RECT;
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    Expand,
+    Collapse,
+    TogglePin,
+    Settings,
+    Configure,
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelMode {
+    Idle,
+    Pill,
+    Mini,
+    Expanded,
+}
+
+enum Message {
+    Input(Event),
+    Action(Action),
+    Ready(String),
+    PanelHeight(u32),
+    Media(Track, bool),
+    Frame,
+    OutputChanged,
+    Hud(Hud),
+    NativeHud(Hud),
+}
+
+#[derive(Clone)]
+pub struct Shell {
+    queue: Sender<Message>,
+    mode: Arc<Mutex<PanelMode>>,
+    overlay_window: usize,
+}
+
+impl Shell {
+    pub fn send(&self, action: Action) {
+        let _ = self.queue.send(Message::Action(action));
+    }
+
+    pub fn overlay_window(&self) -> usize {
+        self.overlay_window
+    }
+
+    pub fn ready(&self, label: String) {
+        let _ = self.queue.send(Message::Ready(label));
+    }
+
+    pub fn panel_height(&self, height: u32) {
+        let _ = self.queue.send(Message::PanelHeight(height));
+    }
+
+    pub fn media(&self, track: Track, changed: bool) {
+        let _ = self.queue.send(Message::Media(track, changed));
+    }
+
+    pub fn output_changed(&self) {
+        let _ = self.queue.send(Message::OutputChanged);
+    }
+
+    pub fn hud(&self, hud: Hud) {
+        let _ = self.queue.send(Message::Hud(hud));
+    }
+
+    pub fn native_hud(&self, hud: Hud) {
+        let _ = self.queue.send(Message::NativeHud(hud));
+    }
+
+    pub fn mode(&self) -> PanelMode {
+        *self.mode.lock().unwrap()
+    }
+
+    pub fn panel_open(&self) -> bool {
+        matches!(self.mode(), PanelMode::Mini | PanelMode::Expanded)
+    }
+}
+
+pub fn start(app: AppHandle) -> Result<Shell, String> {
+    let (queue, messages) = mpsc::channel();
+    let mode = Arc::new(Mutex::new(PanelMode::Idle));
+    let regions = Arc::new(Mutex::new(HitRegions::default()));
+    let input_queue = queue.clone();
+    input::install(regions.clone(), move |event| {
+        let _ = input_queue.send(Message::Input(event));
+    })?;
+    let window = overlay::window().map_err(|error| error.to_string())?;
+    let worker_mode = mode.clone();
+    let worker_queue = queue.clone();
+    thread::Builder::new()
+        .name("beru-desktop".into())
+        .spawn(move || {
+            let now = Instant::now();
+            let mut desktop = Desktop {
+                config: app.state::<Settings>().get(),
+                app,
+                mode: worker_mode,
+                regions,
+                queue: worker_queue,
+                edge: false,
+                over_panel: false,
+                pinned: false,
+                manual_open: false,
+                measured_height: None,
+                panel_ready: false,
+                deadline: None,
+                closing: None,
+                bounds: None,
+                suppressed: false,
+                pill_until: None,
+                track: Track::default(),
+                capture: None,
+                signal: Arc::default(),
+                overlay: Overlay::new(window),
+                palette: Palette::default(),
+                started: now,
+                accent_at: now,
+                published_colors: None,
+                draw_at: now,
+                hud: None,
+                hud_redraw: false,
+                pending_hud: None,
+                last_signal: Signal::default(),
+            };
+            desktop.update_edge();
+            desktop.refresh_suppression();
+            desktop.redraw();
+            if let Err(error) = desktop.prepare_panel() {
+                eprintln!("BERU panel preload: {error}");
+            }
+            desktop.run(messages);
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(Shell {
+        queue,
+        mode,
+        overlay_window: window,
+    })
+}
+
+const HUD_DURATION: Duration = Duration::from_millis(1_300);
+
+struct PendingHud {
+    hud: Hud,
+    until: Instant,
+    retry_at: Instant,
+    window: Option<usize>,
+}
+
+struct ActiveHud {
+    value: Hud,
+    appeared: Instant,
+    expires: Instant,
+}
+
+#[derive(Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GlowColors {
+    accent: String,
+    music_color: Option<String>,
+}
+
+struct Desktop {
+    app: AppHandle,
+    mode: Arc<Mutex<PanelMode>>,
+    regions: Arc<Mutex<HitRegions>>,
+    config: Config,
+    edge: bool,
+    over_panel: bool,
+    pinned: bool,
+    manual_open: bool,
+    measured_height: Option<u32>,
+    panel_ready: bool,
+    deadline: Option<Instant>,
+    closing: Option<Instant>,
+    queue: Sender<Message>,
+    bounds: Option<(RECT, f64)>,
+    suppressed: bool,
+    pill_until: Option<Instant>,
+    track: Track,
+    capture: Option<Capture>,
+    signal: Arc<Mutex<Option<Signal>>>,
+    overlay: Overlay,
+    palette: Palette,
+    started: Instant,
+    accent_at: Instant,
+    published_colors: Option<GlowColors>,
+    draw_at: Instant,
+    hud: Option<ActiveHud>,
+    hud_redraw: bool,
+    pending_hud: Option<PendingHud>,
+    last_signal: Signal,
+}
+
+impl Desktop {
+    fn run(&mut self, messages: Receiver<Message>) {
+        loop {
+            self.tick();
+            let next = self
+                .deadline
+                .into_iter()
+                .chain(self.closing)
+                .chain(self.pill_until)
+                .chain(self.hud.as_ref().map(|_| self.draw_at))
+                .chain(self.hud_redraw.then_some(self.draw_at))
+                .chain(self.pending_hud.as_ref().map(|pending| pending.retry_at))
+                .min();
+            let result = match next {
+                Some(deadline) => {
+                    messages.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                }
+                None => messages.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            match result {
+                Ok(Message::Input(event)) => self.input(event),
+                Ok(Message::Action(action)) => self.action(action),
+                Ok(Message::Ready(label)) => self.ready(&label),
+                Ok(Message::PanelHeight(height)) => self.resize_panel(height),
+                Ok(Message::Hud(hud)) => self.show_hud(hud),
+                Ok(Message::NativeHud(hud)) => self.wait_for_native_hud(hud),
+                Ok(Message::Media(track, changed)) => self.media(track, changed),
+                Ok(Message::OutputChanged) => {
+                    self.capture = None;
+                    self.media(self.track.clone(), false);
+                }
+                Ok(Message::Frame) => {
+                    let signal = { self.signal.lock().unwrap().take() };
+                    if let Some(signal) = signal {
+                        self.render(signal);
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+    }
+
+    fn tick(&mut self) {
+        let now = Instant::now();
+        self.check_native_hud(now);
+        if self.pill_until.is_some_and(|end| end <= now) {
+            self.cancel_pill();
+            self.redraw();
+        }
+        if self.hud.as_ref().is_some_and(|hud| hud.expires <= now) {
+            self.hud = None;
+            self.redraw();
+        } else if (self.hud.is_some() || self.hud_redraw) && self.draw_at <= now {
+            self.hud_redraw = false;
+            self.render(self.last_signal);
+        }
+        if self.closing.is_some_and(|end| end <= now) {
+            self.finish_close();
+        }
+        if self.deadline.is_some_and(|end| end <= now) {
+            self.deadline = None;
+            match hover_target(self.current(), self.edge, self.over_panel, self.pinned) {
+                Some(PanelMode::Mini) => {
+                    self.refresh_suppression();
+                    if !self.suppressed {
+                        self.panel(PanelMode::Mini);
+                    }
+                }
+                Some(PanelMode::Idle) => self.collapse(),
+                _ => {}
+            }
+        }
+    }
+
+    fn current(&self) -> PanelMode {
+        *self.mode.lock().unwrap()
+    }
+
+    fn set_mode(&self, mode: PanelMode) {
+        *self.mode.lock().unwrap() = mode;
+        let _ = self.app.emit("panel-mode", mode);
+    }
+
+    fn input(&mut self, event: Event) {
+        match event {
+            Event::Edge(edge) => self.edge = edge,
+            Event::Panel(inside) => self.over_panel = inside,
+            Event::GlowClick
+                if !self.suppressed
+                    && matches!(
+                        self.current(),
+                        PanelMode::Idle | PanelMode::Pill | PanelMode::Mini
+                    ) =>
+            {
+                return self.open_expanded()
+            }
+            Event::Outside if outside_dismisses(self.current(), self.pinned) => {
+                return self.collapse()
+            }
+            Event::Foreground => {
+                self.refresh_suppression();
+                if self.suppressed {
+                    self.hud = None;
+                    self.pending_hud = None;
+                }
+                if self.suppressed && !self.manual_open {
+                    self.collapse();
+                    self.finish_close();
+                    self.cancel_pill();
+                    self.overlay.hide();
+                    self.update_glow_hit();
+                } else {
+                    self.redraw();
+                }
+                return;
+            }
+            Event::OpenPanel => return self.open_expanded(),
+            Event::TogglePanel => {
+                if matches!(self.current(), PanelMode::Mini | PanelMode::Expanded) {
+                    return self.collapse();
+                }
+                return self.open_expanded();
+            }
+            Event::Volume(key) => {
+                if let Some(audio) = self.app.try_state::<Audio>() {
+                    audio.volume_key(key);
+                }
+                return;
+            }
+            Event::Brightness(amount) => {
+                let app = self.app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    if let Ok(level) = app.state::<Brightness>().step(amount) {
+                        app.state::<Shell>().hud(Hud {
+                            kind: HudKind::Brightness,
+                            level,
+                        });
+                    }
+                });
+                return;
+            }
+            _ => return,
+        }
+
+        self.schedule_hover();
+    }
+
+    fn schedule_hover(&mut self) {
+        let wait =
+            hover_target(self.current(), self.edge, self.over_panel, self.pinned).map(|target| {
+                if target == PanelMode::Mini {
+                    self.config.dwell_ms.into()
+                } else {
+                    290
+                }
+            });
+        self.deadline = wait.map(|ms| Instant::now() + Duration::from_millis(ms));
+    }
+
+    fn action(&mut self, action: Action) {
+        match action {
+            Action::Expand => self.open_expanded(),
+            Action::Collapse => self.collapse(),
+            Action::TogglePin => self.toggle_pin(),
+            Action::Settings => self.settings(),
+            Action::Configure => {
+                let config = self.app.state::<Settings>().get();
+                let resize = (self.config.panel_width, self.config.panel_height)
+                    != (config.panel_width, config.panel_height);
+                self.config = config;
+                self.update_edge();
+                self.refresh_suppression();
+                if self.suppressed {
+                    self.hud = None;
+                    self.pending_hud = None;
+                }
+                let _ = self.app.emit("config", &self.config);
+                self.accent_at = Instant::now();
+                self.redraw();
+                if self.current() == PanelMode::Expanded {
+                    if resize {
+                        self.panel(PanelMode::Expanded);
+                    }
+                    self.watch(PanelMode::Expanded);
+                }
+            }
+        }
+    }
+
+    fn ready(&mut self, label: &str) {
+        if label == "settings" {
+            let _ = self
+                .app
+                .emit_to("settings", "glow-color", self.glow_colors());
+            return;
+        }
+        if label != "panel" {
+            return;
+        }
+        self.panel_ready = true;
+        let mode = self.current();
+        if matches!(mode, PanelMode::Mini | PanelMode::Expanded) {
+            if let Some(window) = self.app.get_webview_window(label) {
+                self.show_panel(&window, mode, mode == PanelMode::Expanded);
+            }
+        }
+    }
+
+    fn prepare_panel(&mut self) -> tauri::Result<WebviewWindow> {
+        if let Some(window) = self.app.get_webview_window("panel") {
+            return Ok(window);
+        }
+        self.panel_ready = false;
+        WebviewWindowBuilder::new(&self.app, "panel", WebviewUrl::App("index.html".into()))
+            .title("BERU")
+            .decorations(false)
+            .shadow(false)
+            .resizable(false)
+            .transparent(true)
+            .visible(false)
+            .focused(false)
+            .focusable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .build()
+    }
+
+    fn show_panel(&mut self, window: &WebviewWindow, mode: PanelMode, focus: bool) {
+        let _ = window.set_ignore_cursor_events(false);
+        let _ = window.set_focusable(mode == PanelMode::Expanded);
+        if let Err(error) = window.show() {
+            eprintln!("BERU show panel: {error}");
+            self.collapse();
+            return;
+        }
+        self.overlay.hide();
+        self.watch(mode);
+        let _ = self.app.emit("glow-color", self.glow_colors());
+        if focus {
+            let _ = window.set_focus();
+        }
+    }
+
+    fn monitor(&self) -> Option<(RECT, f64)> {
+        let monitor = self.app.primary_monitor().ok()??;
+        let position = monitor.position();
+        let size = monitor.size();
+        Some((
+            RECT {
+                left: position.x,
+                top: position.y,
+                right: position.x + size.width as i32,
+                bottom: position.y + size.height as i32,
+            },
+            monitor.scale_factor(),
+        ))
+    }
+
+    fn update_edge(&mut self) {
+        self.bounds = self.monitor();
+        if let Some((bounds, scale)) = self.bounds {
+            let center = (bounds.left + bounds.right) / 2;
+            let half = (f64::from(self.config.hover_width) * scale / 2.0).round() as i32;
+            let mut regions = self.regions.lock().unwrap();
+            regions.edge = RECT {
+                left: center - half,
+                right: center + half,
+                top: bounds.top,
+                bottom: bounds.top + 1,
+            };
+        }
+    }
+
+    fn update_glow_hit(&self) {
+        let mode = self.current();
+        let hit = self.bounds.and_then(|(bounds, scale)| {
+            if self.suppressed
+                || !matches!(mode, PanelMode::Idle | PanelMode::Pill | PanelMode::Mini)
+                || self.hud.is_some()
+                || self.config.intensity <= 0.0
+                || self.closing.is_some()
+            {
+                return None;
+            }
+            Some(overlay::hit_rect(
+                bounds,
+                scale,
+                mode,
+                self.track.playing,
+                &self.config,
+            ))
+        });
+        self.regions.lock().unwrap().glow = hit;
+    }
+
+    fn refresh_suppression(&mut self) {
+        self.suppressed = self.config.hide_fullscreen
+            && self
+                .bounds
+                .is_some_and(|(bounds, _)| input::fullscreen(bounds));
+    }
+
+    fn cancel_pill(&mut self) {
+        self.pill_until = None;
+        if self.current() == PanelMode::Pill {
+            self.set_mode(PanelMode::Idle);
+        }
+    }
+
+    fn media(&mut self, track: Track, changed: bool) {
+        self.track = track;
+        if self.track.playing && self.capture.is_none() {
+            let signal = self.signal.clone();
+            let queue = self.queue.clone();
+            match Capture::start(move |frame| {
+                let mut signal = signal.lock().unwrap();
+                if signal.replace(frame).is_none() {
+                    let _ = queue.send(Message::Frame);
+                }
+            }) {
+                Ok(capture) => self.capture = Some(capture),
+                Err(error) => eprintln!("BERU capture thread: {error}"),
+            }
+        } else if !self.track.playing {
+            self.capture = None;
+            self.cancel_pill();
+        }
+        if changed
+            && self.track.playing
+            && !self.suppressed
+            && matches!(self.current(), PanelMode::Idle | PanelMode::Pill)
+        {
+            self.pill_until = Some(Instant::now() + Duration::from_secs(3));
+            self.set_mode(PanelMode::Pill);
+        }
+        self.last_signal = Signal {
+            fallback: true,
+            ..Signal::default()
+        };
+        self.redraw();
+    }
+
+    fn show_hud(&mut self, hud: Hud) {
+        if self.suppressed {
+            return;
+        }
+        self.pending_hud = None;
+        let now = Instant::now();
+        let appeared = self
+            .hud
+            .as_ref()
+            .filter(|previous| {
+                previous.value.kind == hud.kind
+                    && previous.expires.saturating_duration_since(now) > Duration::from_millis(160)
+            })
+            .map_or(now, |previous| previous.appeared);
+        self.hud = Some(ActiveHud {
+            value: hud,
+            appeared,
+            expires: now + HUD_DURATION,
+        });
+        self.render(self.last_signal);
+    }
+
+    fn wait_for_native_hud(&mut self, hud: Hud) {
+        if self.suppressed {
+            return;
+        }
+        let now = Instant::now();
+        let window = self.pending_hud.as_ref().and_then(|pending| pending.window);
+        self.pending_hud = Some(PendingHud {
+            hud,
+            window,
+            until: now + Duration::from_millis(220),
+            retry_at: now,
+        });
+    }
+
+    fn check_native_hud(&mut self, now: Instant) {
+        if !self
+            .pending_hud
+            .as_ref()
+            .is_some_and(|pending| pending.retry_at <= now)
+        {
+            return;
+        }
+        let mut pending = self.pending_hud.take().unwrap();
+        if let Some(window) = pending.window {
+            if native_flyout::hidden(window) {
+                self.show_hud(pending.hud);
+                return;
+            }
+        } else {
+            pending.window = native_flyout::hide_visible();
+        }
+        if now < pending.until {
+            pending.retry_at = (now + Duration::from_millis(18)).min(pending.until);
+            self.pending_hud = Some(pending);
+        }
+    }
+
+    fn render(&mut self, signal: Signal) {
+        let signal = if self.track.playing {
+            signal
+        } else {
+            Signal {
+                fallback: true,
+                ..Signal::default()
+            }
+        };
+        self.last_signal = signal;
+        self.update_glow_hit();
+        self.palette.update(
+            &self.config,
+            self.track.art.as_ref().map(|art| art.dominant),
+            signal,
+        );
+        let now = Instant::now();
+        let mode = self.current();
+        if now >= self.accent_at {
+            self.accent_at = now + Duration::from_millis(170);
+            if matches!(mode, PanelMode::Mini | PanelMode::Expanded)
+                || self.app.get_webview_window("settings").is_some()
+            {
+                let colors = self.glow_colors();
+                if self.published_colors.as_ref() != Some(&colors) {
+                    let _ = self.app.emit("glow-color", &colors);
+                    self.published_colors = Some(colors);
+                }
+            }
+        }
+        if self.suppressed
+            || (self.hud.is_none()
+                && (!matches!(mode, PanelMode::Idle | PanelMode::Pill) || self.closing.is_some()))
+        {
+            self.overlay.hide();
+            return;
+        }
+        if now < self.draw_at {
+            return;
+        }
+        self.draw_at = now + Duration::from_micros(33_334);
+        if let Some((bounds, scale)) = self.bounds {
+            let pill = self.pill_until.map(|end| {
+                let remaining = end.saturating_duration_since(now).as_secs_f32();
+                ((3.0 - remaining) / 0.12)
+                    .min(remaining / 0.23)
+                    .clamp(0.0, 1.0)
+            });
+            let result = self.overlay.draw(
+                bounds,
+                scale,
+                Frame {
+                    config: &self.config,
+                    palette: &self.palette,
+                    track: &self.track,
+                    signal,
+                    phase: now.duration_since(self.started).as_secs_f32(),
+                    pill,
+                    hud: self.hud.as_ref().map(|hud| {
+                        let elapsed = now.saturating_duration_since(hud.appeared).as_secs_f32();
+                        let remaining = hud.expires.saturating_duration_since(now).as_secs_f32();
+                        (
+                            hud.value,
+                            (elapsed / 0.085).min(remaining / 0.16).clamp(0.0, 1.0),
+                        )
+                    }),
+                },
+            );
+            if result.is_err() {
+                self.overlay.hide();
+            }
+        }
+    }
+
+    fn glow_colors(&self) -> GlowColors {
+        GlowColors {
+            accent: color::hex(self.palette.center()),
+            music_color: self.palette.music_color().map(color::hex),
+        }
+    }
+
+    fn redraw(&mut self) {
+        if Instant::now() < self.draw_at {
+            self.hud_redraw = true;
+        } else {
+            self.hud_redraw = false;
+            self.render(self.last_signal);
+        }
+    }
+
+    fn toggle_pin(&mut self) {
+        if matches!(self.current(), PanelMode::Mini | PanelMode::Expanded) {
+            self.pinned = !self.pinned;
+            self.schedule_hover();
+            let _ = self.app.emit("panel-pin", self.pinned);
+        }
+    }
+
+    fn collapse(&mut self) {
+        self.deadline = None;
+        self.manual_open = false;
+        self.measured_height = None;
+        self.over_panel = false;
+        if self.pinned {
+            self.pinned = false;
+            let _ = self.app.emit("panel-pin", false);
+        }
+        self.regions.lock().unwrap().panel = None;
+        if !matches!(self.current(), PanelMode::Mini | PanelMode::Expanded) {
+            return;
+        }
+        self.set_mode(PanelMode::Idle);
+        self.watch(PanelMode::Idle);
+        if let Some(window) = self
+            .app
+            .get_webview_window("panel")
+            .filter(|_| self.panel_ready)
+        {
+            let _ = window.set_ignore_cursor_events(true);
+            self.closing = Some(Instant::now() + Duration::from_millis(170));
+            self.update_glow_hit();
+        } else {
+            self.redraw();
+        }
+    }
+
+    fn finish_close(&mut self) {
+        if self.closing.take().is_some() {
+            if let Some(window) = self.app.get_webview_window("panel") {
+                let _ = window.hide();
+            }
+            self.redraw();
+        }
+    }
+
+    fn open_expanded(&mut self) {
+        self.manual_open = true;
+        self.panel(PanelMode::Expanded);
+    }
+
+    fn panel(&mut self, mode: PanelMode) {
+        let Some((bounds, scale)) = self.monitor() else {
+            return;
+        };
+        self.closing = None;
+        self.pill_until = None;
+        let mini = mode == PanelMode::Mini;
+        if self.current() != mode {
+            self.measured_height = None;
+        }
+        let (width, height) = if mini {
+            (426, 153)
+        } else {
+            (self.config.panel_width, self.config.panel_height)
+        };
+        let height = self
+            .measured_height
+            .map_or(height, |measured| measured.clamp(48, height));
+        let pixels = |length| (f64::from(length) * scale).round() as i32;
+        let width = pixels(width).min(bounds.right - bounds.left);
+        let height = pixels(height)
+            .min(bounds.bottom - bounds.top - pixels(45))
+            .max(1);
+        let left = (bounds.left + bounds.right - width) / 2;
+        let top = bounds.top;
+        self.deadline = None;
+        self.regions.lock().unwrap().panel = Some(RECT {
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
+        });
+
+        let needs_focus = !mini && self.current() != PanelMode::Expanded;
+        self.set_mode(mode);
+        self.update_glow_hit();
+        match self.prepare_panel() {
+            Ok(window) => {
+                let _ = window.set_position(PhysicalPosition::new(left, top));
+                let _ = window.set_size(PhysicalSize::new(width as u32, height as u32));
+                if self.panel_ready {
+                    self.show_panel(&window, mode, needs_focus);
+                }
+            }
+            Err(error) => {
+                eprintln!("BERU panel: {error}");
+                self.collapse();
+            }
+        }
+    }
+
+    fn resize_panel(&mut self, height: u32) {
+        let maximum = match self.current() {
+            PanelMode::Mini => 153,
+            PanelMode::Expanded => self.config.panel_height,
+            _ => return,
+        };
+        let (Some((bounds, scale)), Some(window)) =
+            (self.bounds, self.app.get_webview_window("panel"))
+        else {
+            return;
+        };
+        let mut regions = self.regions.lock().unwrap();
+        let Some(mut panel) = regions.panel else {
+            return;
+        };
+        let logical_height = height.clamp(48, maximum);
+        self.measured_height = Some(logical_height);
+        let height = (f64::from(logical_height) * scale).ceil() as i32;
+        let bottom = (panel.top + height).min(bounds.bottom - (45.0 * scale).round() as i32);
+        if bottom > panel.top && bottom != panel.bottom {
+            panel.bottom = bottom;
+            regions.panel = Some(panel);
+            drop(regions);
+            let _ = window.set_size(PhysicalSize::new(
+                (panel.right - panel.left) as u32,
+                (bottom - panel.top) as u32,
+            ));
+        }
+    }
+
+    fn watch(&self, mode: PanelMode) {
+        if let Some(stats) = self.app.try_state::<Stats>() {
+            stats.show(matches!(mode, PanelMode::Mini | PanelMode::Expanded));
+        }
+        if let Some(bluetooth) = self.app.try_state::<Bluetooth>() {
+            bluetooth.show(mode == PanelMode::Expanded && self.config.has(Module::Bluetooth));
+        }
+        if let Some(audio) = self.app.try_state::<Audio>() {
+            audio.show(
+                mode == PanelMode::Expanded
+                    && (self.config.has(Module::Mixer) || self.config.has(Module::Output)),
+            );
+        }
+    }
+
+    fn settings(&mut self) {
+        self.collapse();
+        self.finish_close();
+        self.published_colors = None;
+        if let Some(window) = self.app.get_webview_window("settings") {
+            let _ = window.set_focus();
+            return;
+        }
+        if let Err(error) = WebviewWindowBuilder::new(
+            &self.app,
+            "settings",
+            WebviewUrl::App("index.html?view=settings".into()),
+        )
+        .title("BERU Settings")
+        .inner_size(760.0, 650.0)
+        .min_inner_size(420.0, 400.0)
+        .center()
+        .build()
+        {
+            eprintln!("BERU settings: {error}");
+        }
+    }
+}
+
+fn outside_dismisses(mode: PanelMode, pinned: bool) -> bool {
+    !pinned && matches!(mode, PanelMode::Mini | PanelMode::Expanded)
+}
+
+fn hover_target(mode: PanelMode, edge: bool, panel: bool, pinned: bool) -> Option<PanelMode> {
+    match mode {
+        PanelMode::Idle | PanelMode::Pill if edge => Some(PanelMode::Mini),
+        PanelMode::Mini if !edge && !panel && !pinned => Some(PanelMode::Idle),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hover_can_interrupt_idle_and_track_pill() {
+        for mode in [PanelMode::Idle, PanelMode::Pill] {
+            assert!(hover_target(mode, true, false, false) == Some(PanelMode::Mini));
+            assert!(hover_target(mode, false, false, false).is_none());
+        }
+    }
+
+    #[test]
+    fn mini_holds_at_edge_or_inside_panel_and_collapses_after_leaving() {
+        assert!(hover_target(PanelMode::Mini, true, false, false).is_none());
+        assert!(hover_target(PanelMode::Mini, false, true, false).is_none());
+        assert!(hover_target(PanelMode::Mini, false, false, false) == Some(PanelMode::Idle));
+    }
+
+    #[test]
+    fn pin_holds_mini_and_expanded_when_the_pointer_leaves() {
+        assert!(hover_target(PanelMode::Mini, false, false, true).is_none());
+        for mode in [PanelMode::Mini, PanelMode::Expanded] {
+            assert!(outside_dismisses(mode, false));
+            assert!(!outside_dismisses(mode, true));
+        }
+    }
+
+    #[test]
+    fn leaving_expanded_does_not_collapse_it() {
+        assert!(hover_target(PanelMode::Expanded, true, false, false).is_none());
+        assert!(hover_target(PanelMode::Expanded, false, false, false).is_none());
+    }
+}

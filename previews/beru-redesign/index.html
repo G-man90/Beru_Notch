@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BERU layout preview</title>
+  <link rel="icon" href="../../src/assets/beru.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="preview.css">
+  <script defer src="preview.js"></script>
+</head>
+<body>
+  <header class="review-header">
+    <img src="../../src/assets/beru.svg" alt="">
+    <div>
+      <h1>BERU layout preview</h1>
+      <p>Scroll over the notch or click a side dot to switch modules.</p>
+    </div>
+    <span class="review-badge">Prototype · sample data</span>
+    <a class="review-link" id="review-link" href="?overview=1&amp;group=modules">All 11 modules</a>
+  </header>
+  <main class="review">
+    <aside class="review-rail">
+      <nav id="pages" aria-label="Screens in this preview"></nav>
+      <label class="mobile-picker">Preview screen <select id="screen-picker"></select></label>
+    </aside>
+    <section class="review-main" aria-labelledby="screen-title">
+      <div class="review-heading">
+        <div><h2 id="screen-title">Media player</h2><p id="screen-description"></p></div>
+        <button id="reset" class="review-reset" type="button">Reset demo</button>
+      </div>
+      <div class="desktop" id="desktop" aria-label="Windows desktop preview">
+        <div id="surface"></div>
+      </div>
+      <p class="review-note" id="review-note">Preview controls use sample data and reset when you reload.</p>
+      <div id="message" class="sr-only" role="status"></div>
+    </section>
+  </main>
+</body>
+</html>
