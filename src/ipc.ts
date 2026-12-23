@@ -159,6 +159,7 @@ export const ipc = {
   onStats: (change: (stats: StatsSnapshot) => void) => listen<StatsSnapshot>('stats', ({ payload }) => change(payload)),
   mediaControl: (action: MediaAction) => invoke<void>('media_control', { action }),
   onMedia: (change: (track: Track) => void) => listen<Track>('media', ({ payload }) => change(payload)),
+  onLevels: (change: (bands: number[] | null) => void) => listen<number[] | null>('audio-levels', ({ payload }) => change(payload)),
   onColor: (change: (colors: { accent: string; musicColor: string | null }) => void) =>
     listen<{ accent: string; musicColor: string | null }>('glow-color', ({ payload }) => change(payload)),
   clipboard: () => invoke<ClipboardEntry[]>('clipboard_snapshot'),

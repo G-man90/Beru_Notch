@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import { ipc, type MediaAction, type Track } from '../../ipc'
 import { report, useShell } from '../../store/shell'
 import { Icon, IconButton } from '../../ui/Icon'
+import { Wave } from './Wave'
 
 export function Artwork({ track, size = 26 }: { track: Track; size?: number }) {
   return <div className="art">{track.cover ? <img src={track.cover} alt="" /> : <Icon name="music" size={size} />}</div>
@@ -108,9 +109,7 @@ export function MediaCard({ expanded, expand }: { expanded: boolean; expand: () 
             <p title={artist}>{artist}</p>
             {track.album && <p className="media-album" title={track.album}>{track.album}</p>}
           </div>
-          {track.playing && <svg className="media-wave" viewBox="0 0 64 18" aria-hidden="true">
-            <path d="M1 10C8 10 9 5 16 5S25 14 32 14 41 4 48 4 56 10 63 10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-          </svg>}
+          {track.playing && <Wave />}
         </div>
         <Progress track={track} seek />
         <Transport track={track} />

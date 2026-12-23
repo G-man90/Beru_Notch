@@ -112,9 +112,9 @@ fn run(ready: Sender<Result<(), String>>) {
         );
         let _flyout = SetWinEventHook(
             EVENT_OBJECT_SHOW,
-            EVENT_OBJECT_SHOW,
+            EVENT_OBJECT_HIDE,
             None,
-            Some(shown),
+            Some(flyout),
             0,
             0,
             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
@@ -180,16 +180,20 @@ unsafe extern "system" fn foreground(
     }
 }
 
-unsafe extern "system" fn shown(
+unsafe extern "system" fn flyout(
     _: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
-    _: u32,
+    event: u32,
     window: HWND,
     object: i32,
     child: i32,
     _: u32,
     _: u32,
 ) {
-    if object == 0 && child == 0 && native_flyout::is_flyout(window) {
+    if object != 0 || child != 0 {
+        return;
+    }
+    native_flyout::conceal(window);
+    if event == EVENT_OBJECT_SHOW && native_flyout::is_flyout(window) {
         (HOOK.get().unwrap().send)(Event::NativeFlyout(window.0 as usize));
     }
 }

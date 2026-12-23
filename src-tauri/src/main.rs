@@ -277,13 +277,12 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("could not initialize BERU");
 
-    app.run(|_, event| {
-        if let RunEvent::ExitRequested {
+    app.run(|_, event| match event {
+        RunEvent::ExitRequested {
             code: None, api, ..
-        } = event
-        {
-            api.prevent_exit();
-        }
+        } => api.prevent_exit(),
+        RunEvent::Exit => native_flyout::reveal_hosts(),
+        _ => {}
     });
     let _ = unsafe { CloseHandle(instance) };
 }

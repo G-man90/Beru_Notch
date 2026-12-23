@@ -28,7 +28,7 @@ use tauri::{
 use windows::{
     core::w,
     Win32::{
-        Foundation::RECT,
+        Foundation::{HWND, RECT},
         Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT},
     },
 };
@@ -136,6 +136,7 @@ pub fn start(app: AppHandle) -> Result<Shell, String> {
     input::install(regions.clone(), move |event| {
         let _ = input_queue.send(Message::Input(event));
     })?;
+    native_flyout::conceal_hosts();
     let window = overlay::window().map_err(|error| error.to_string())?;
     let worker_mode = mode.clone();
     let worker_queue = queue.clone();
@@ -172,6 +173,7 @@ pub fn start(app: AppHandle) -> Result<Shell, String> {
                 hud: None,
                 hud_redraw: false,
                 pending_hud: None,
+                unclaimed_flyout: None,
                 last_signal: Signal::default(),
             };
             desktop.update_edge();
@@ -195,6 +197,9 @@ const TIMER_HUD_DURATION: Duration = Duration::from_secs(5);
 
 /// Windows can show its flyout well after it reports the new level.
 const NATIVE_FLYOUT_WAIT: Duration = Duration::from_millis(800);
+
+/// How long a concealed flyout waits for a level change before it is shown.
+const UNCLAIMED_FLYOUT_WAIT: Duration = Duration::from_millis(400);
 
 struct PendingHud {
     hud: Hud,
@@ -245,6 +250,7 @@ struct Desktop {
     hud: Option<ActiveHud>,
     hud_redraw: bool,
     pending_hud: Option<PendingHud>,
+    unclaimed_flyout: Option<(usize, Instant)>,
     last_signal: Signal,
 }
 
@@ -260,6 +266,7 @@ impl Desktop {
                 .chain(self.hud.as_ref().map(|_| self.draw_at))
                 .chain(self.hud_redraw.then_some(self.draw_at))
                 .chain(self.pending_hud.as_ref().map(|pending| pending.retry_at))
+                .chain(self.unclaimed_flyout.map(|(_, reveal_at)| reveal_at))
                 .min();
             let result = match next {
                 Some(deadline) => {
@@ -282,6 +289,7 @@ impl Desktop {
                 Ok(Message::Frame) => {
                     let signal = { self.signal.lock().unwrap().take() };
                     if let Some(signal) = signal {
+                        self.publish_levels(signal);
                         self.render(signal);
                     }
                 }
@@ -294,6 +302,10 @@ impl Desktop {
     fn tick(&mut self) {
         let now = Instant::now();
         self.check_native_hud(now);
+        if let Some((window, _)) = self.unclaimed_flyout.filter(|(_, at)| *at <= now) {
+            self.unclaimed_flyout = None;
+            native_flyout::reveal(HWND(window as _));
+        }
         if self.pill_until.is_some_and(|end| end <= now) {
             self.cancel_pill();
             self.redraw();
@@ -616,6 +628,16 @@ impl Desktop {
                 kind: HudKind::Brightness,
                 level,
             });
+        } else {
+            self.unclaimed_flyout = Some((window, now + UNCLAIMED_FLYOUT_WAIT));
+        }
+    }
+
+    /// Feeds the wave in the media view.
+    fn publish_levels(&self, signal: Signal) {
+        if self.track.playing && self.current() == PanelMode::Expanded {
+            let levels = (!signal.fallback).then_some(signal.bands);
+            let _ = self.app.emit_to("panel", "audio-levels", levels);
         }
     }
 
@@ -647,6 +669,7 @@ impl Desktop {
     }
 
     fn wait_for_native_hud(&mut self, hud: Hud) {
+        self.unclaimed_flyout = None;
         let now = Instant::now();
         let window = self.pending_hud.as_ref().and_then(|pending| pending.window);
         self.pending_hud = Some(PendingHud {

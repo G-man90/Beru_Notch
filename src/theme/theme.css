@@ -230,7 +230,7 @@ input[type=file] { display: block; margin-top: 5px; max-width: 100%; color: var(
 .media-feature h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 1.2; font-weight: 650; letter-spacing: -.02em; }
 .media-feature p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; color: var(--muted); font-size: 11px; }
 .media-feature .media-album { margin-top: 0; font-size: 10px; }
-.media-wave { flex: none; width: 49px; margin-inline: 2px; color: var(--seek-color); }
+.media-wave { flex: none; width: 60px; height: 26px; margin-inline: 2px; color: var(--seek-color); }
 .media-feature .transport { justify-content: center; gap: 6px; }
 .media-feature .transport .icon-button { border-radius: 50%; background: var(--line); color: var(--seek-color); }
 .media-feature .transport .icon-button:nth-child(2) { width: 35px; height: 35px; background: color-mix(in srgb, var(--seek-color) 21%, transparent); }

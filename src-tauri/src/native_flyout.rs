@@ -1,13 +1,73 @@
 use windows::{
     core::{s, w},
     Win32::{
-        Foundation::{BOOL, HWND, RECT},
+        Foundation::{BOOL, COLORREF, HWND, RECT},
         System::LibraryLoader::{GetModuleHandleW, GetProcAddress},
         UI::WindowsAndMessaging::*,
     },
 };
 
 const ABOVE_LOCK_BAND: u32 = 18;
+
+/// Makes the flyout's reusable host window transparent, so Windows can show it
+/// without a flash before BERU hides it.
+pub fn conceal_hosts() {
+    each_host(|host| conceal(host));
+}
+
+pub fn conceal(host: HWND) {
+    unsafe {
+        if is_host(host) {
+            let style = GetWindowLongW(host, GWL_EXSTYLE);
+            SetWindowLongW(host, GWL_EXSTYLE, style | WS_EX_LAYERED.0 as i32);
+            let _ = SetLayeredWindowAttributes(host, COLORREF(0), 0, LWA_ALPHA);
+        }
+    }
+}
+
+/// Lets Windows draw flyouts that BERU does not replace, such as airplane mode.
+pub fn reveal(host: HWND) {
+    unsafe {
+        if is_host(host) {
+            let _ = SetLayeredWindowAttributes(host, COLORREF(0), 255, LWA_ALPHA);
+            let style = GetWindowLongW(host, GWL_EXSTYLE);
+            SetWindowLongW(host, GWL_EXSTYLE, style & !(WS_EX_LAYERED.0 as i32));
+        }
+    }
+}
+
+pub fn reveal_hosts() {
+    each_host(|host| reveal(host));
+}
+
+fn each_host(action: impl Fn(HWND)) {
+    let mut after = HWND::default();
+    while let Ok(host) =
+        unsafe { FindWindowExW(None, after, w!("XamlExplorerHostIslandWindow"), None) }
+    {
+        after = host;
+        action(host);
+    }
+}
+
+fn is_host(host: HWND) -> bool {
+    unsafe {
+        let mut name = [0u16; 64];
+        let length = GetClassNameW(host, &mut name) as usize;
+        String::from_utf16_lossy(&name[..length]) == "XamlExplorerHostIslandWindow"
+            && GetWindowTextLengthW(host) == 0
+            && band(host) == Some(ABOVE_LOCK_BAND)
+            && owned_by_shell(host)
+    }
+}
+
+unsafe fn owned_by_shell(host: HWND) -> bool {
+    let shell = FindWindowW(w!("Shell_TrayWnd"), None).unwrap_or_else(|_| GetShellWindow());
+    let (mut pid, mut shell_pid) = (0, 0);
+    GetWindowThreadProcessId(host, Some(&mut pid));
+    GetWindowThreadProcessId(shell, Some(&mut shell_pid));
+    shell_pid != 0 && pid == shell_pid
+}
 
 /// Finds and hides the Windows volume or brightness flyout if it is on screen.
 pub fn hide_visible() -> Option<usize> {
@@ -47,14 +107,7 @@ pub fn is_flyout(host: HWND) -> bool {
                 "NativeHWNDHost" => (w!("DirectUIHWND"), w!(""), false),
                 _ => return false,
             };
-        if !IsWindowVisible(host).as_bool() {
-            return false;
-        }
-        let shell = FindWindowW(w!("Shell_TrayWnd"), None).unwrap_or_else(|_| GetShellWindow());
-        let (mut pid, mut shell_pid) = (0, 0);
-        GetWindowThreadProcessId(host, Some(&mut pid));
-        GetWindowThreadProcessId(shell, Some(&mut shell_pid));
-        if shell_pid == 0 || pid != shell_pid {
+        if !IsWindowVisible(host).as_bool() || !owned_by_shell(host) {
             return false;
         }
         let mut rect = RECT::default();
