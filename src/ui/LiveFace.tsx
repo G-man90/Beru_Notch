@@ -3,6 +3,7 @@ import { ipc, native, type BatteryStatus, type Gesture } from '../ipc'
 import { report, useShell } from '../store/shell'
 import { BrandMark } from './BrandMark'
 import { doze, eyes, gestureOn, moves, newPose, strengths, type Move } from './gestures'
+import { drawSplit, endSplit, splitTime } from './split'
 import { beat, dance, hear, newGroove, relaxed, resting } from './groove'
 
 const DOZE_AFTER = 60_000
@@ -49,12 +50,15 @@ export function play(id: Move | 'music') {
   kick()
 }
 
-const react = (id: Move) => { if (on(id)) play(id) }
+const splitting = () => active.some(({ id }) => id === 'split')
+const react = (id: Move) => { if (on(id) && !splitting()) play(id) }
 
 function place(svg: SVGSVGElement, pose: ReturnType<typeof newPose>) {
-  svg.querySelector('g')?.setAttribute('transform',
+  const face = svg.querySelector('g')
+  if (!face) return
+  face.setAttribute('transform',
     `translate(${32 + pose.x} ${50 + pose.y}) rotate(${pose.turn}) scale(${pose.wide} ${pose.tall}) translate(-32 -50)`)
-  svg.querySelectorAll('.eyes').forEach((eye, index) => {
+  face.querySelectorAll('.eyes').forEach((eye, index) => {
     const middle = index ? 40 : 24
     eye.setAttribute('transform', `translate(${middle + look.x} ${39 + look.y}) scale(1 ${Math.max(.06, index ? pose.right : pose.left)}) translate(${-middle} -39)`)
   })
@@ -69,7 +73,7 @@ function draw(now: number) {
     active = []
     groove = newGroove()
     look.x = look.y = asleep = demoUntil = 0
-    faces.forEach((face) => place(face, pose))
+    faces.forEach((face) => { endSplit(face); place(face, pose) })
     return
   }
   const amount = strengths[config.gestureStrength][1]
@@ -112,7 +116,12 @@ function draw(now: number) {
   if (asleep > .005) doze(pose, asleep, now / 1000, amount)
   active = active.filter(({ id, start }) => now - start < moves[id][0])
   for (const { id, start } of active) moves[id][1](Math.max(0, now - start) / moves[id][0], pose, amount)
-  faces.forEach((face) => place(face, pose))
+  const split = active.find(({ id }) => id === 'split')
+  faces.forEach((face) => {
+    place(face, pose)
+    if (split) drawSplit(face, Math.max(0, now - split.start) / splitTime, amount, { ...pose, lookX: look.x, lookY: look.y })
+    else endSplit(face)
+  })
 
   const busy = dancing || active.length > 0 || !resting(groove) || Math.hypot(target.x - look.x, target.y - look.y) > .02 ||
     (tired ? asleep < .98 : asleep > .005)
@@ -157,6 +166,7 @@ function attach(face: SVGSVGElement) {
   kick()
   return () => {
     faces.delete(face)
+    endSplit(face)
     if (faces.size) return
     cancelAnimationFrame(frame)
     window.clearTimeout(timer)
@@ -212,7 +222,8 @@ export function usePanelGestures(expanded: boolean, battery?: BatteryStatus | nu
     if (!native) return
     let current = true
     const ring = (state: string) => { if (current) { ringing = state === 'ringing'; kick() } }
-    const listeners = [ipc.onAlarm(({ state }) => ring(state)), ipc.onDownloaded(() => { if (current) react('charge') })]
+    const listeners = [ipc.onAlarm(({ state }) => ring(state)), ipc.onDownloaded(() => { if (current) react('charge') }),
+      ipc.onSplit(() => { if (current) react('split') })]
     void ipc.alarm().then(({ state }) => ring(state)).catch(report)
     return () => {
       current = false

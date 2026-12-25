@@ -56,6 +56,7 @@ pub enum Gesture {
     Charge,
     Low,
     Sleep,
+    Split,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

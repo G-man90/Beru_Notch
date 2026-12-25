@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BERU and DuoView preview</title>
+<style>
+:root{--ink:#f7f2f8;--on-ink:#15101a;--quiet:#c9bfd6;--well:rgb(255 255 255/.075);--well-2:rgb(255 255 255/.14);--hair:rgb(255 255 255/.09);--live:#d9c4ff}
+*{box-sizing:border-box}
+body{margin:0;background:#35505c;color:var(--ink);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",sans-serif}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+main{max-width:900px;margin:auto;padding:0 24px 80px}
+h1{font-size:25px;line-height:1.2;margin:28px 0 6px}
+h2{font-size:18px;margin:46px 0 4px}
+p{margin:0 0 14px;max-width:66ch;color:#dbe5e8}
+.desk{background:#2a424d;border-radius:0 0 12px 12px;padding:0 0 22px;overflow:hidden}
+h2~.desk,.shots .desk{border-radius:12px}
+.panel{width:min(100%,620px);margin:auto;height:200px;padding:6px 30px 12px;border-radius:0 0 25px 25px;background:linear-gradient(180deg,#000 34px,#231a30 66%,#33244a);position:relative;overflow:hidden}
+.head{display:flex;align-items:center;gap:9px;min-height:28px;position:relative}
+.home{width:24px;height:24px;flex:none}
+.stage{position:absolute;left:-18px;top:-6px;width:260px;height:44px;pointer-events:none;overflow:visible}
+.title{flex:1;font-size:14px;font-weight:650;letter-spacing:-.01em;transition:opacity .18s,translate .25s}
+.busy .title{opacity:0;translate:14px 0}
+.acts{display:flex;align-items:center;gap:3px}
+.bat{display:flex;align-items:center;gap:4px;margin-right:4px;color:#7fdca6;font-size:12px;font-weight:600}
+.ib{position:relative;width:28px;height:28px;border-radius:9px;display:grid;place-items:center;color:var(--quiet);transition:background .15s,color .15s}
+.ib:hover{background:var(--well-2);color:var(--ink)}
+.ib[aria-pressed=true]{background:var(--ink);color:var(--on-ink)}
+svg.i{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;width:16px;height:16px;flex:none}
+.duo .pad{fill:none;transition:fill .2s}
+[data-s=off] .pad,[data-s=starting] .pad{stroke-dasharray:2 3.1}
+[data-s=waiting] .pad{fill:#ffc46b;stroke:#ffc46b}
+[data-s=streaming] .pad{fill:currentColor}
+[data-s=starting].duo svg{animation:breathe .7s ease-in-out infinite alternate}
+@keyframes breathe{from{opacity:.4}to{opacity:1}}
+.tabs{display:grid;grid-template-columns:repeat(11,1fr);margin:3px -5px 0}
+.tabs button{height:26px;border-radius:10px;display:grid;place-items:center;color:var(--quiet);padding:0}
+.tabs button:hover{background:var(--well)}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--on-ink)}
+.body{margin-top:8px}
+.row{display:flex;align-items:center;gap:10px;min-height:38px;font-size:13px}
+.row+.row{border-top:1px solid var(--hair)}
+.row>svg{color:var(--quiet);width:17px;height:17px}
+.row .n{flex:1}
+.row small{display:inline;color:var(--quiet);font-size:12px;margin-left:6px}
+.sb{height:28px;padding:0 12px;border-radius:10px;background:var(--well);font-size:12px;font-weight:550}
+.sb:hover{background:var(--well-2)}
+.seg{display:flex;border-radius:10px;background:var(--well)}
+.seg button{height:28px;padding:0 13px;border-radius:10px;font-size:12px;font-weight:550;color:var(--quiet)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--on-ink)}
+.media{display:flex;align-items:center;gap:14px;padding-top:8px;font-size:13px;color:var(--quiet)}
+.set{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px;padding:12px 0;border-bottom:1px solid #ffffff20}
+.pick{display:flex;flex-wrap:wrap;gap:6px}
+.pick button{padding:6px 14px;border-radius:99px;background:#ffffff17}
+.pick button:hover{background:#ffffff2b}
+.pick button[aria-pressed=true]{background:#fff;color:#1d2e36}
+.say{min-height:24px;margin-top:12px;color:#fff}
+.states{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+.states>div{background:#17121d;border-radius:12px;padding:16px;font-size:13px;line-height:1.4}
+.states .ib{zoom:1.7;margin-bottom:6px;pointer-events:none}
+.states b{display:block}
+.states span{color:var(--quiet)}
+.big{height:210px;background:#17121d;border-radius:12px;margin-top:14px}
+.big svg{width:100%;height:100%;display:block}
+.film{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}
+.film figure{margin:0;background:#17121d;border-radius:10px;padding:6px 4px 10px;text-align:center}
+.film svg{width:100%;height:88px;display:block}
+.film figcaption{font-size:12.5px;color:var(--quiet)}
+.closed{height:76px;position:relative}
+.closed svg{position:absolute;top:0;left:50%;width:300px;height:48px;translate:-50% 0}
+@media(max-width:640px){.states,.film{grid-template-columns:1fr 1fr}.panel{padding-inline:18px}.bat span{display:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="13" x2="0" y2="53"><stop stop-color="#b87aff"/><stop offset="1" stop-color="#7631d3"/></linearGradient></defs></svg>
+<main>
+<div class="desk"><div class="panel" id="live"></div></div>
+<h1>DuoView in BERU's top bar</h1>
+<p>The new button sits just left of the pin. Click it in the panel above, or jump to a state here.</p>
+<div class="set"><b>DuoView is</b><div class="pick" id="state"><button data-v="off">Not running</button><button data-v="waiting">Waiting for iPad</button><button data-v="streaming">iPad connected</button></div></div>
+<p class="say" id="say" aria-live="polite"></p>
+
+<h2>The button</h2>
+<div class="states" id="states"></div>
+
+<h2>The DuoView section</h2>
+<p>Opens from the button once your iPad is connected. Click the button again, or any tab, to leave it.</p>
+<div class="shots"><div class="desk"><div class="panel" id="shot"></div></div></div>
+
+<h2>The new gesture: Split and merge</h2>
+<p>BERU stretches, snaps into two, both look shocked, then they sprint back on tiny legs, bonk and become one again.</p>
+<div class="set"><div class="pick"><button id="play">Play again</button><button id="slow" aria-pressed="false">Slow motion</button></div><div class="pick" id="amt"><button data-v=".55">Subtle</button><button data-v="1">Normal</button><button data-v="1.5">Playful</button></div></div>
+<div class="big"><svg id="big" viewBox="-115 -8 230 74"></svg></div>
+<div class="film" id="film"></div>
+
+<h2>When the notch is closed</h2>
+<p>If DuoView starts while BERU is tucked away, the notch drops down for two seconds so you still see it.</p>
+<div class="desk closed"><svg id="closed" viewBox="-150 0 300 48"></svg></div>
+</main>
+<script>
+const $=s=>document.querySelector(s), clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v))
+const smooth=t=>{t=clamp(t);return t*t*(3-2*t)}, seg=(t,a,b)=>clamp((t-a)/(b-a)), mix=(a,b,t)=>a+(b-a)*t
+const pulse=(t,a,b)=>t<a||t>b?0:Math.sin((t-a)/(b-a)*Math.PI)
+const still=matchMedia('(prefers-reduced-motion:reduce)')
+const LONG=2300, SNAP=.3, HIT=.76
+// Everything is in the face's own 64-unit space. `far` is how far apart they get.
+function duo(t,amount,far){
+  let gap,one={wide:1,tall:1,y:0}
+  if(t<.09) gap=0
+  else if(t<SNAP) gap=mix(0,54,Math.pow(seg(t,.09,SNAP),1.5))
+  else if(t<.56){const u=seg(t,SNAP,.47);gap=mix(54,far,1-Math.exp(-5*u)*Math.cos(u*9))+ (far*.07)*smooth(seg(t,.49,.56))}
+  else gap=mix(far*1.07,0,Math.pow(seg(t,.56,HIT),1.7))
+  const wind=pulse(t,0,.14), pull=t<SNAP?smooth(seg(t,.09,SNAP)):0, jelly=t>SNAP&&t<.56?Math.exp(-7*seg(t,SNAP,.56))*Math.cos(seg(t,SNAP,.56)*22):0
+  const run=t>.56&&t<HIT?1:0, step=seg(t,.56,HIT)*Math.PI*9
+  const after=t>HIT?seg(t,HIT,1):0, bonk=t>HIT?Math.exp(-4.5*after)*Math.cos(after*21):0
+  const size=mix(1,.84,smooth(gap/40))
+  const heads=[-1,1].map(side=>({side,
+    x:side*gap/2,
+    y:-Math.abs(Math.sin(step+(side>0?.9:0)))*7*run*amount - pulse(t,SNAP,.4)*9*amount,
+    turn:side*(-run*13+(t>.49&&t<.56?9*smooth(seg(t,.49,.56)):0)+pull*5)*Math.min(amount,1.25),
+    wide:size*(1+(wind*.13+pull*.16-jelly*.17-bonk*.2)*amount),
+    tall:size*(1-(wind*.16+pull*.17-jelly*.2-bonk*.24)*amount),
+    eyes:t>HIT?mix(.12,1,smooth(seg(t,HIT+.05,HIT+.13))):t>SNAP&&t<.45?1.42:run?.72:1-pulse(t,.45,.485)*.94+pull*.12,
+    inner:smooth((gap-11)/13), look:-side*3.2*smooth(seg(t,.36,.41))*(gap>4?1:0), run, step:step+(side>0?1.3:0)}))
+  // The strand between them thins until it snaps.
+  const hold=t<SNAP?1-smooth(seg(t,.15,SNAP)):t>HIT-.012?1:0
+  return{heads,gap,neck:gap>1&&(t<SNAP||t>HIT-.012)?mix(1.2,17,hold):0}
+}
+const rest=()=>({heads:[{side:-1,x:0,y:0,turn:0,wide:1,tall:1,eyes:1,inner:0,look:0},{side:1,x:0,y:0,turn:0,wide:1,tall:1,eyes:1,inner:0,look:0}],gap:0,neck:0})
+const HEAD='M13 30 20 32 22 13 30 24H34L42 13 44 32 51 30 49 42Q44 52 32 53 20 52 15 42Z'
+const EYE=['M19 34 29 37 28 43Q21 44 19 34Z','M45 34 35 37 36 43Q43 44 45 34Z']
+function draw(s,shift=0){ // returns markup with BERU's middle at x=0
+  let out=''
+  if(s.neck){const a=s.heads[0].x-32+32,b=s.heads[1].x,m=(a+b)/2,h=s.neck,top=33,bot=50,mid=41.500
+    out+=`<path fill="url(#g)" d="M${a} ${top}Q${m} ${mid-h/2+(mid-h/2-top)*.9} ${b} ${top}V${bot}Q${m} ${mid+h/2+(mid+h/2-bot)*.9} ${a} ${bot}Z"/>`}
+  for(const h of s.heads){
+    const T=`translate(${h.x} ${50+h.y}) rotate(${h.turn}) scale(${h.wide} ${h.tall}) translate(-32 -50)`
+    if(h.run) out+=[0,1].map(k=>{const p=h.step*1.6+k*Math.PI;return`<ellipse cx="${h.x+(k?6:-6)+Math.cos(p)*6}" cy="${53+h.y*.55-Math.max(0,Math.sin(p))*4}" rx="4.6" ry="3.4" fill="#8a45e6"/>`}).join('')
+    out+=`<g transform="${T}"><path d="${HEAD}" fill="url(#g)"/></g>`}
+  for(const h of s.heads){
+    const T=`translate(${h.x} ${50+h.y}) rotate(${h.turn}) scale(${h.wide} ${h.tall}) translate(-32 -50)`
+    out+=`<g transform="${T}">`+EYE.map((d,k)=>{const outer=(k?1:-1)===h.side,o=outer?1:h.inner;if(o<.02)return'';const c=k?40:24
+      return`<path fill="#fbf5ff" d="${d}" transform="translate(${c+h.look} 39) scale(${o} ${Math.max(.06,h.eyes*o)}) translate(${-c} -39)"/>`}).join('')+'</g>'}
+  return out}
+
+let amount=1,slow=false,state='off',section=false,sound='viewer',timers=[],start=0,raf=0
+const ICON={battery:'M3 6h17v12H3zm19 4v4m-9-6-4 5h4l-2 3',pin:'m8 3 8 0-1 7 3 3v2H6v-2l3-3-1-7Zm4 12v6',settings:'M4 7h16M4 17h16M8 4v6m8 4v6',close:'m6 6 12 12M6 18 18 6',
+ volume:'M4 9h4l5-4v14l-5-4H4zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',external:'M13 4h7v7m0-7-9 9m8 1v6H4V5h6',power:'M12 3v8M7 6a8 8 0 1 0 10 0'}
+const TABS=['M9 18V5l12-2v13M9 18a3 2.5 0 1 1-6 0 3 2.5 0 0 1 6 0Zm12-2a3 2.5 0 1 1-6 0 3 2.5 0 0 1 6 0ZM9 9l12-2','M2 12h5l3-7 4 14 3-7h5','M8 20V4m-4 4 4-4 4 4m4-4v16m-4-4 4 4 4-4','m13 2-8 12h6l-1 8 9-12h-6l1-8Z',ICON.volume,'M6 4v7m0 4v5M12 4v3m0 4v9M18 4v9m0 4v3M4 13h4m2-4h4m2 6h4','M7 7l10 10-5 4V3l5 4L7 17','M4 9a12 12 0 0 1 16 0M7 12a8 8 0 0 1 10 0m-7 3a3 3 0 0 1 4 0m-2 4h.01','M9 5H5v16h14V5h-4M9 3h6v4H9z','M9 3h6m-3 5v5l3 2m5-2a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z','M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm2 4h8m-8 4h1m3 0h1m3 0h.01M8 15h1m3 0h1m3 0h.01']
+const ico=d=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`
+const NAMES={off:'Start DuoView',starting:'DuoView is starting',waiting:'DuoView is waiting for your iPad',streaming:'DuoView controls'}
+const duoButton=(s,pressed)=>`<button class="ib duo" data-act="duo" data-s="${s}" title="${NAMES[s]}" aria-label="${NAMES[s]}" ${s==='streaming'?`aria-pressed="${pressed}"`:''}><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.500 15H2V4h17v3M5 19h7.500"/><rect class="pad" x="15.500" y="10" width="6.500" height="10" rx="1.200"/></svg></button>`
+const panel=(s,open)=>`<div class="head"><span class="home"></span><svg class="stage" viewBox="-58 0 500 85" data-stage></svg><span class="title">${open?'DuoView':'Media'}</span><div class="acts"><span class="bat">${ico(ICON.battery)}<span>82%</span></span>${duoButton(s,open)}<button class="ib" aria-label="Pin panel">${ico(ICON.pin)}</button><button class="ib" aria-label="Settings">${ico(ICON.settings)}</button><button class="ib" aria-label="Close panel">${ico(ICON.close)}</button></div></div>
+<div class="tabs">${TABS.map((d,i)=>`<button data-act="tab" aria-label="Tab ${i+1}" aria-selected="${!open&&!i}">${ico(d)}</button>`).join('')}</div>
+<div class="body">${open?`<div class="row">${ico(ICON.volume)}<span class="n">Play sound on</span><div class="seg"><button data-act="laptop" aria-pressed="${sound==='laptop'}">Laptop</button><button data-act="viewer" aria-pressed="${sound==='viewer'}">Second screen</button></div></div>
+<div class="row">${ico(ICON.external)}<span class="n">DuoView window</span><button class="sb" data-act="open">Open DuoView</button></div>
+<div class="row">${ico(ICON.power)}<span class="n">Second screen<small>iPad connected</small></span><button class="sb" data-act="quit">Quit DuoView</button></div>`:'<div class="media">Nothing playing</div>'}</div>`
+const HOME='translate(0 5.5)'
+function place(node,s,t){ // in the top bar the left one stays near home and the other runs out over the title
+  const drift=s.gap*.40; node.innerHTML=`<g transform="translate(${drift} 0) ${HOME}">${draw(s)}</g>`}
+function render(){ $('#live').innerHTML=panel(state,section); place($('#live [data-stage]'),rest())
+  document.querySelectorAll('#state button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===state))}
+const say=t=>$('#say').textContent=t
+function island(s,out){const w=mix(95,125,smooth(s.gap/60)),y=-48*(1-out)
+  $('#closed').innerHTML=`<g transform="translate(0 ${y})"><path d="M${-w} 0H${w}V30Q${w} 44 ${w-14} 44H${-w+14}Q${-w} 44 ${-w} 30Z" fill="#050406"/><g transform="translate(0 2) scale(.66)">${draw(s)}</g></g>`}
+function tick(now){const t=(now-start)/(LONG*(slow?4:1)),done=t>=1||still.matches,u=clamp(t)
+  const s=done?rest():duo(u,amount,82)
+  $('#big').innerHTML=draw(s)
+  const l=$('#live [data-stage]'); place(l,done?rest():duo(u,amount,150)); $('#live').classList.toggle('busy',!done&&u>.12&&u<.8)
+  island(done?rest():s,still.matches?1:done?1-smooth(((now-start)/(slow?4:1)-LONG-300)/300):smooth(u/.06))
+  if(!done||now-start<(LONG+700)*(slow?4:1)&&!still.matches) raf=requestAnimationFrame(tick)}
+function play(){cancelAnimationFrame(raf);start=performance.now();raf=requestAnimationFrame(tick)}
+function go(s,text){timers.forEach(clearTimeout);timers=[];state=s;section=false;render();say(text)}
+const TEXT={off:'Dashed iPad: DuoView is not running. Click the button to start it.',waiting:'Amber iPad: DuoView is running but no iPad is connected. The button opens DuoView, which shows the code to scan.',streaming:'Solid iPad: connected. The button opens the DuoView section.'}
+$('#live').onclick=e=>{const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act
+  if(a==='duo'){ if(state==='off'){go('starting','Starting DuoView…');play();timers=[setTimeout(()=>{const busy=$('#live').classList.contains('busy');state='waiting';const n=$('#live .duo');n.outerHTML=duoButton('waiting');say(TEXT.waiting);document.querySelector('#state [data-v=waiting]').setAttribute('aria-pressed',true)},2400)]}
+    else if(state==='waiting') say('This opens the DuoView window with the code to scan.')
+    else if(state==='streaming'){section=!section;render()} }
+  else if(a==='tab'){section=false;render()}
+  else if(a==='laptop'||a==='viewer'){sound=a;render();say(a==='laptop'?'Sound now plays on the laptop.':'Sound now plays on the second screen.')}
+  else if(a==='open')say('This opens the main DuoView window.')
+  else if(a==='quit')go('off','DuoView closed. '+TEXT.off)}
+$('#state').onclick=e=>{const v=e.target.dataset.v;if(v)go(v,TEXT[v])}
+const amts=()=>document.querySelectorAll('#amt button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===amount))
+$('#amt').onclick=e=>{if(e.target.dataset.v){amount=+e.target.dataset.v;amts();film();play()}}
+$('#play').onclick=play; $('#slow').onclick=e=>{slow=!slow;e.target.setAttribute('aria-pressed',slow);play()}
+function film(){$('#film').innerHTML=[[0,'Rest'],[.21,'Stretch'],[.275,'About to snap'],[.36,'Two of them'],[.545,'Wind up'],[.655,'Run!'],[.775,'Bonk'],[1,'One again']].map(([t,n])=>`<figure><svg viewBox="-68 -8 136 72">${draw(t===0||t===1?rest():duo(t,amount,82))}</svg><figcaption>${n}</figcaption></figure>`).join('')}
+$('#states').innerHTML=[['off','Not running','Dashed iPad. Click to start.'],['starting','Starting','It breathes while BERU does the split.'],['waiting','Waiting for iPad','Amber iPad. Click for the code to scan.'],['streaming','iPad connected','Solid iPad. Click for the controls.']].map(([s,n,d])=>`<div>${duoButton(s,false)}<b>${n}</b><span>${d}</span></div>`).join('')
+document.querySelectorAll('#states button').forEach(b=>b.tabIndex=-1)
+$('#shot').innerHTML=panel('streaming',true); $('#shot').inert=true; place($('#shot [data-stage]'),rest())
+go('off',TEXT.off);amts();film();island(rest(),1);$('#big').innerHTML=draw(rest())
+window.at=u=>{cancelAnimationFrame(raf);const s=duo(u,amount,82);$('#big').innerHTML=draw(s);place($('#live [data-stage]'),duo(u,amount,150));$('#live').classList.toggle('busy',u>.12&&u<.8);island(s,1)}
+</script>
+</body>
+</html>

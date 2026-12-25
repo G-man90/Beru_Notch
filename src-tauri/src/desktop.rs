@@ -70,6 +70,7 @@ enum Message {
     Alarm(alarm::Snapshot),
     Downloads(Option<Progress>),
     Downloaded(String),
+    Split,
     DisplayChanged,
 }
 
@@ -131,6 +132,11 @@ impl Shell {
 
     pub fn downloaded(&self, name: String) {
         let _ = self.queue.send(Message::Downloaded(name));
+    }
+
+    /// BERU splits in two and comes back together.
+    pub fn split(&self) {
+        let _ = self.queue.send(Message::Split);
     }
 
     pub fn native_hud(&self, hud: Hud) {
@@ -378,6 +384,7 @@ impl Desktop {
                         level: 0,
                     });
                 }
+                Ok(Message::Split) => self.split(),
                 Ok(Message::DisplayChanged) => {
                     self.display_check = Some(Instant::now() + DISPLAY_SETTLE);
                     self.recenter();
@@ -902,6 +909,17 @@ impl Desktop {
         }
     }
 
+    fn split(&mut self) {
+        if self.panel_visible() {
+            let _ = self.app.emit_to("panel", "split", ());
+        } else if self.config.gesture(Gesture::Split).is_some() && animations() {
+            self.show_hud(Hud {
+                kind: HudKind::Split,
+                level: 0,
+            });
+        }
+    }
+
     fn show_hud(&mut self, hud: Hud) {
         if self.suppressed && !hud.kind.over_fullscreen() || self.ringing() && !hud.kind.is_level()
         {
@@ -921,10 +939,10 @@ impl Desktop {
             value: hud,
             appeared,
             expires: now
-                + if hud.kind.is_level() {
-                    HUD_DURATION
-                } else {
-                    ALERT_DURATION
+                + match hud.kind {
+                    HudKind::Split => overlay::SPLIT_TIME,
+                    kind if kind.is_level() => HUD_DURATION,
+                    _ => ALERT_DURATION,
                 },
         });
         self.render(self.last_signal);
@@ -1020,8 +1038,13 @@ impl Desktop {
         {
             self.peek = None;
         }
-        if self.peek.is_some() {
-            // The peek is smoother than the glow.
+        if self.peek.is_some()
+            || self
+                .hud
+                .as_ref()
+                .is_some_and(|hud| hud.value.kind == HudKind::Split)
+        {
+            // These moves are smoother than the glow.
             self.draw_at = now + Duration::from_micros(16_667);
         }
         if let Some((bounds, scale)) = self.bounds {
@@ -1147,6 +1170,13 @@ impl Desktop {
         self.closing = None;
         self.pill_until = None;
         self.peek = None;
+        if self
+            .hud
+            .as_ref()
+            .is_some_and(|hud| hud.value.kind == HudKind::Split)
+        {
+            self.hud = None;
+        }
         let mini = mode == PanelMode::Mini;
         if self.current() != mode {
             self.measured_height = None;

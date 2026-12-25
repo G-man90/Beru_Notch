@@ -1,9 +1,13 @@
 //! BERU's face in the closed notch. The open panel has its own copy of these moves in gestures.ts.
 use super::*;
 use crate::settings::IconStyle;
-use std::f32::consts::PI;
+use std::{f32::consts::PI, time::Duration};
 
 const PEEK: (f32, f32) = (190.0, 33.0);
+
+/// The split itself takes 2.3 seconds. The rest is for the notch to go back up.
+pub const SPLIT_TIME: Duration = Duration::from_millis(2_900);
+const SPLIT: f32 = 2.3;
 
 /// How far the head moves, turns and stretches, and how open each eye is.
 #[derive(Clone, Copy)]
@@ -80,6 +84,103 @@ impl Pose {
     }
 }
 
+/// One of the two heads while BERU is split.
+struct Half {
+    /// -1 on the left, 1 on the right.
+    side: f32,
+    pose: Pose,
+    /// How far the eye next to the other head is out, from 0 to 1.
+    inner: f32,
+    /// Where the feet are in their stride, while running.
+    step: Option<f32>,
+}
+
+/// The two heads at `t` (0 to 1), the space between their middles, and the strand that joins them.
+fn halves(t: f32, amount: f32) -> ([Half; 2], f32, f32) {
+    const FAR: f32 = 82.0;
+    const SNAP: f32 = 0.3;
+    const HIT: f32 = 0.76;
+    let part = |start: f32, end: f32| ((t - start) / (end - start)).clamp(0.0, 1.0);
+    let mix = |from: f32, to: f32, t: f32| from + (to - from) * t;
+
+    let gap = if t < 0.09 {
+        0.0
+    } else if t < SNAP {
+        54.0 * part(0.09, SNAP).powf(1.5)
+    } else if t < 0.56 {
+        let u = part(SNAP, 0.47);
+        mix(54.0, FAR, 1.0 - (-5.0 * u).exp() * (u * 9.0).cos())
+            + FAR * 0.07 * smooth(part(0.49, 0.56))
+    } else {
+        FAR * 1.07 * (1.0 - part(0.56, HIT).powf(1.7))
+    };
+    let wind = pulse(t, 0.0, 0.14);
+    let (mut pull, mut jelly, mut bonk) = (0.0, 0.0, 0.0);
+    if t < SNAP {
+        pull = smooth(part(0.09, SNAP));
+    } else if t < 0.56 {
+        let u = part(SNAP, 0.56);
+        jelly = (-7.0 * u).exp() * (u * 22.0).cos();
+    } else if t > HIT {
+        let u = part(HIT, 1.0);
+        bonk = (-4.5 * u).exp() * (u * 21.0).cos();
+    }
+    let running = t > 0.56 && t < HIT;
+    let run = f32::from(u8::from(running));
+    let lean = if t < 0.56 {
+        9.0 * smooth(part(0.49, 0.56))
+    } else {
+        0.0
+    };
+    let stride = part(0.56, HIT) * PI * 9.0;
+    let size = mix(1.0, 0.84, smooth(gap / 40.0));
+    let eyes = if t > HIT {
+        mix(0.12, 1.0, smooth(part(HIT + 0.05, HIT + 0.13)))
+    } else if t > SNAP && t < 0.45 {
+        1.42
+    } else if running {
+        0.72
+    } else {
+        1.0 - pulse(t, 0.45, 0.485) * 0.94 + pull * 0.12
+    };
+    let heads = [-1.0_f32, 1.0].map(|side| {
+        let right = side.max(0.0);
+        Half {
+            side,
+            pose: Pose {
+                x: side * gap / 2.0,
+                y: -((stride + right * 0.9).sin().abs() * 7.0 * run + pulse(t, SNAP, 0.4) * 9.0)
+                    * amount,
+                turn: side * (lean - run * 13.0 + pull * 5.0) * amount.min(1.25),
+                wide: size
+                    * (1.0 + (wind * 0.13 + pull * 0.16 - jelly * 0.17 - bonk * 0.2) * amount),
+                tall: size
+                    * (1.0 - (wind * 0.16 + pull * 0.17 - jelly * 0.2 - bonk * 0.24) * amount),
+                eyes,
+                look: (
+                    if gap > 4.0 {
+                        -side * 3.2 * smooth(part(0.36, 0.41))
+                    } else {
+                        0.0
+                    },
+                    0.0,
+                ),
+            },
+            inner: smooth((gap - 11.0) / 13.0),
+            step: running.then_some(stride + right * 1.3),
+        }
+    });
+    // The strand between them thins until it snaps.
+    let neck = if gap > 1.0 && t < SNAP {
+        mix(1.2, 17.0, 1.0 - smooth(part(0.15, SNAP)))
+    } else if gap > 1.0 && t > HIT - 0.012 {
+        17.0
+    } else {
+        0.0
+    };
+    (heads, gap, neck)
+}
+
 pub fn peek_hit(bounds: RECT, scale: f64) -> RECT {
     let middle = WIDTH / 2.0;
     alerts::on_screen(
@@ -127,6 +228,20 @@ fn turn(degrees: f32) -> Matrix3x2 {
         M22: cos,
         ..Matrix3x2::identity()
     }
+}
+
+/// The head stands on its chin, so it squashes towards the ground.
+fn head_place(pose: Pose, center: (f32, f32), scale: f32) -> Matrix3x2 {
+    [
+        stretch(pose.wide, pose.tall),
+        turn(pose.turn),
+        shift(32.0 + pose.x, 50.0 + pose.y),
+        shift(-32.0, -33.0),
+        stretch(scale, scale),
+        shift(center.0, center.1),
+    ]
+    .into_iter()
+    .fold(shift(-32.0, -50.0), after)
 }
 
 /// How light a color looks, from 0 to 1 (the L in Oklab).
@@ -219,35 +334,54 @@ impl Surface {
         pose: Pose,
     ) {
         let [top, bottom, eyes] = colors(frame);
-        // The head stands on its chin, so it squashes towards the ground.
-        let head = [
-            stretch(pose.wide, pose.tall),
-            turn(pose.turn),
-            shift(32.0 + pose.x, 50.0 + pose.y),
-            shift(-32.0, -33.0),
-            stretch(scale, scale),
-            shift(center.0, center.1),
-        ]
-        .into_iter()
-        .fold(shift(-32.0, -50.0), after);
-        self.target.SetTransform(&head);
-        self.brush.SetColor(&rgba(bottom, 1.0));
+        let head = head_place(pose, center, scale);
         let gradient = self.face_gradient(top, bottom).ok();
-        let brush: &ID2D1Brush = match &gradient {
+        self.head(&gradient, bottom, &head);
+        self.eyes(eyes, pose, [1.0; 2], &head);
+        self.target.SetTransform(&Matrix3x2::identity());
+    }
+
+    /// Selects the solid color too, for when there is no gradient.
+    unsafe fn head_brush<'a>(
+        &'a self,
+        gradient: &'a Option<ID2D1LinearGradientBrush>,
+        bottom: Rgb,
+    ) -> &'a ID2D1Brush {
+        self.brush.SetColor(&rgba(bottom, 1.0));
+        match gradient {
             Some(gradient) => gradient,
             None => &self.brush,
-        };
-        self.target.FillGeometry(&self.head_shape, brush, None);
-        self.brush.SetColor(&rgba(eyes, 1.0));
-        for (shape, middle) in self.eyes.iter().zip([24.0, 40.0]) {
+        }
+    }
+
+    unsafe fn head(
+        &self,
+        gradient: &Option<ID2D1LinearGradientBrush>,
+        bottom: Rgb,
+        head: &Matrix3x2,
+    ) {
+        self.target.SetTransform(head);
+        self.target
+            .FillGeometry(&self.head_shape, self.head_brush(gradient, bottom), None);
+    }
+
+    /// `out` is the size of the left and the right eye, from 0 to 1.
+    unsafe fn eyes(&self, color: Rgb, pose: Pose, out: [f32; 2], head: &Matrix3x2) {
+        self.brush.SetColor(&rgba(color, 1.0));
+        for ((shape, middle), out) in self.eyes.iter().zip([24.0, 40.0]).zip(out) {
+            if out < 0.02 {
+                continue;
+            }
             let eye = after(
-                after(shift(-middle, -39.0), stretch(1.0, pose.eyes.max(0.06))),
+                after(
+                    shift(-middle, -39.0),
+                    stretch(out, (pose.eyes * out).max(0.06)),
+                ),
                 shift(middle + pose.look.0, 39.0 + pose.look.1),
             );
-            self.target.SetTransform(&after(eye, head));
+            self.target.SetTransform(&after(eye, *head));
             self.target.FillGeometry(shape, &self.brush, None);
         }
-        self.target.SetTransform(&Matrix3x2::identity());
     }
 
     unsafe fn face_gradient(&self, top: Rgb, bottom: Rgb) -> Result<ID2D1LinearGradientBrush> {
@@ -294,6 +428,84 @@ impl Surface {
             pose,
         );
     }
+
+    /// BERU stretches, splits in two, and the two run back together.
+    pub(super) unsafe fn split(&self, frame: &Frame<'_>, elapsed: f32) {
+        const SCALE: f32 = 0.66;
+        let amount = frame.gesture(Gesture::Split).unwrap_or(1.0);
+        let (heads, gap, neck) = halves((elapsed / SPLIT).min(1.0), amount);
+        let out = smooth(elapsed / 0.14) - smooth((elapsed - SPLIT - 0.3) / 0.3);
+        let half = 95.0 + 30.0 * smooth(gap / 60.0);
+        let middle = WIDTH / 2.0;
+        let bottom = 44.0 - 48.0 * (1.0 - out);
+        self.rounded(
+            rect(middle - half, bottom - 64.0, middle + half, bottom),
+            14.0,
+            alerts::BLACK,
+            0.98,
+        );
+
+        let [top, dark, eyes] = colors(frame);
+        let center = (middle, bottom - 20.2);
+        let gradient = self.face_gradient(top, dark).ok();
+        self.target
+            .SetTransform(&head_place(Pose::default(), center, SCALE));
+        if neck > 0.0 {
+            if let Ok(strand) = self.strand(heads[0].pose.x + 32.0, heads[1].pose.x + 32.0, neck) {
+                self.target
+                    .FillGeometry(&strand, self.head_brush(&gradient, dark), None);
+            }
+        }
+        for head in &heads {
+            if let Some(step) = head.step {
+                self.target
+                    .SetTransform(&head_place(Pose::default(), center, SCALE));
+                self.brush.SetColor(&rgba(color::mix(dark, top, 0.3), 1.0));
+                for foot in [0.0, 1.0] {
+                    let (lift, reach) = (step * 1.6 + foot * PI).sin_cos();
+                    self.target.FillEllipse(
+                        &D2D1_ELLIPSE {
+                            point: point(
+                                32.0 + head.pose.x - 6.0 + foot * 12.0 + reach * 6.0,
+                                53.0 + head.pose.y * 0.55 - lift.max(0.0) * 4.0,
+                            ),
+                            radiusX: 4.6,
+                            radiusY: 3.4,
+                        },
+                        &self.brush,
+                    );
+                }
+            }
+            self.head(&gradient, dark, &head_place(head.pose, center, SCALE));
+        }
+        for head in &heads {
+            let out = if head.side < 0.0 {
+                [1.0, head.inner]
+            } else {
+                [head.inner, 1.0]
+            };
+            self.eyes(eyes, head.pose, out, &head_place(head.pose, center, SCALE));
+        }
+        self.target.SetTransform(&Matrix3x2::identity());
+    }
+
+    /// What still joins the two heads, `thick` in the middle.
+    unsafe fn strand(&self, left: f32, right: f32, thick: f32) -> Result<ID2D1PathGeometry> {
+        let (top, bottom, middle) = (33.0, 50.0, 41.5);
+        let curve = |edge: f32, waist: f32, end: f32| D2D1_QUADRATIC_BEZIER_SEGMENT {
+            point1: point((left + right) / 2.0, waist + (waist - edge) * 0.9),
+            point2: point(end, edge),
+        };
+        let shape = self.factory.CreatePathGeometry()?;
+        let sink = shape.Open()?;
+        sink.BeginFigure(point(left, top), D2D1_FIGURE_BEGIN_FILLED);
+        sink.AddQuadraticBezier(&curve(top, middle - thick / 2.0, right));
+        sink.AddLine(point(right, bottom));
+        sink.AddQuadraticBezier(&curve(bottom, middle + thick / 2.0, left));
+        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+        sink.Close()?;
+        Ok(shape)
+    }
 }
 
 #[cfg(test)]
@@ -305,6 +517,28 @@ mod tests {
         assert!(lightness([0.02, 0.02, 0.1]) < 0.3);
         assert!(lightness(visible([0.02, 0.02, 0.1])) >= 0.5);
         assert!((lightness([1.0; 3]) - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn halves_part_and_become_one_again() {
+        for amount in [0.55, 1.0, 1.5] {
+            for t in [0.0, 1.0] {
+                let ([left, right], gap, neck) = halves(t, amount);
+                assert_eq!((gap, neck, left.inner, right.inner), (0.0, 0.0, 0.0, 0.0));
+                for pose in [left.pose, right.pose] {
+                    assert!(pose.x.abs() + pose.y.abs() + pose.turn.abs() < 0.01);
+                    assert!((pose.wide - 1.0).abs() < 0.01 && (pose.tall - 1.0).abs() < 0.01);
+                    assert!((pose.eyes - 1.0).abs() < 0.01);
+                }
+            }
+            let ([left, right], gap, neck) = halves(0.4, amount);
+            assert!(gap > 60.0 && neck == 0.0 && left.inner == 1.0);
+            assert_eq!(left.pose.x, -right.pose.x);
+            assert!(halves(0.65, amount)
+                .0
+                .iter()
+                .all(|head| head.step.is_some()));
+        }
     }
 
     #[test]

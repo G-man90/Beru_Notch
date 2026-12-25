@@ -1,5 +1,6 @@
 import type { Config, Gesture } from '../ipc'
 import { smooth } from './groove'
+import { splitTime } from './split'
 
 export const gestureNames: Record<Gesture, readonly [string, string]> = {
   blink: ['Blink', 'Every few seconds, with a double blink now and then.'],
@@ -12,6 +13,7 @@ export const gestureNames: Record<Gesture, readonly [string, string]> = {
   charge: ['Happy hop', 'Two small hops when you plug in the charger or a download finishes.'],
   low: ['Tired', 'Droops with half-closed eyes when the battery is low.'],
   sleep: ['Doze off', 'Eyes close after a minute with nothing happening, and open when you come back.'],
+  split: ['Split and merge', 'BERU stretches into two when DuoView starts, and the two run back together.'],
 }
 
 export const strengths = { subtle: ['Subtle', .55], normal: ['Normal', 1], playful: ['Playful', 1.5] } as const
@@ -77,6 +79,8 @@ export const moves: Record<Move, readonly [number, (t: number, pose: Pose, amoun
     eyes(pose, 1 - droop * (.55 + pulse(t, .45, .7) * .35))
   }],
   sleep: [4200, (t, pose, amount) => doze(pose, smooth(t / .3) * (1 - smooth((t - .88) / .05)), t * 4.2, amount)],
+  // Needs two heads, so split.ts draws it.
+  split: [splitTime, () => {}],
 }
 
 export function doze(pose: Pose, asleep: number, seconds: number, amount: number) {

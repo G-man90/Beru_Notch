@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DuoView usage and picture settings preview</title><style>
+:root{--ink:#f7f2f8;--on-ink:#15101a;--quiet:#c9bfd6;--well:rgb(255 255 255/.075);--well-2:rgb(255 255 255/.14);--hair:rgb(255 255 255/.09);--live:#d9c4ff}
+*{box-sizing:border-box}
+body{margin:0;background:#35505c;color:var(--ink);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",sans-serif}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+main{max-width:900px;margin:auto;padding:0 24px 80px}
+h1{font-size:25px;line-height:1.2;margin:28px 0 6px}
+h2{font-size:18px;margin:46px 0 4px}
+p{margin:0 0 14px;max-width:66ch;color:#dbe5e8}
+.desk{background:#2a424d;border-radius:0 0 12px 12px;padding:0 0 22px;overflow:hidden}
+h2~.desk,.shots .desk{border-radius:12px}
+.panel{width:min(100%,620px);margin:auto;height:200px;padding:6px 30px 12px;border-radius:0 0 25px 25px;background:linear-gradient(180deg,#000 34px,#231a30 66%,#33244a);position:relative;overflow:hidden}
+.head{display:flex;align-items:center;gap:9px;min-height:28px;position:relative}
+.home{width:24px;height:24px;flex:none}
+.stage{position:absolute;left:-18px;top:-6px;width:260px;height:44px;pointer-events:none;overflow:visible}
+.title{flex:1;font-size:14px;font-weight:650;letter-spacing:-.01em;transition:opacity .18s,translate .25s}
+.busy .title{opacity:0;translate:14px 0}
+.acts{display:flex;align-items:center;gap:3px}
+.bat{display:flex;align-items:center;gap:4px;margin-right:4px;color:#7fdca6;font-size:12px;font-weight:600}
+.ib{position:relative;width:28px;height:28px;border-radius:9px;display:grid;place-items:center;color:var(--quiet);transition:background .15s,color .15s}
+.ib:hover{background:var(--well-2);color:var(--ink)}
+.ib[aria-pressed=true]{background:var(--ink);color:var(--on-ink)}
+svg.i{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;width:16px;height:16px;flex:none}
+.duo .pad{fill:none;transition:fill .2s}
+[data-s=off] .pad,[data-s=starting] .pad{stroke-dasharray:2 3.1}
+[data-s=waiting] .pad{fill:#ffc46b;stroke:#ffc46b}
+[data-s=streaming] .pad{fill:currentColor}
+[data-s=starting].duo svg{animation:breathe .7s ease-in-out infinite alternate}
+@keyframes breathe{from{opacity:.4}to{opacity:1}}
+.tabs{display:grid;grid-template-columns:repeat(11,1fr);margin:3px -5px 0}
+.tabs button{height:26px;border-radius:10px;display:grid;place-items:center;color:var(--quiet);padding:0}
+.tabs button:hover{background:var(--well)}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--on-ink)}
+.body{margin-top:8px}
+.row{display:flex;align-items:center;gap:10px;min-height:38px;font-size:13px}
+.row+.row{border-top:1px solid var(--hair)}
+.row>svg{color:var(--quiet);width:17px;height:17px}
+.row .n{flex:1}
+.row small{display:inline;color:var(--quiet);font-size:12px;margin-left:6px}
+.sb{height:28px;padding:0 12px;border-radius:10px;background:var(--well);font-size:12px;font-weight:550}
+.sb:hover{background:var(--well-2)}
+.seg{display:flex;border-radius:10px;background:var(--well)}
+.seg button{height:28px;padding:0 13px;border-radius:10px;font-size:12px;font-weight:550;color:var(--quiet)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--on-ink)}
+.media{display:flex;align-items:center;gap:14px;padding-top:8px;font-size:13px;color:var(--quiet)}
+.set{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px;padding:12px 0;border-bottom:1px solid #ffffff20}
+.pick{display:flex;flex-wrap:wrap;gap:6px}
+.pick button{padding:6px 14px;border-radius:99px;background:#ffffff17}
+.pick button:hover{background:#ffffff2b}
+.pick button[aria-pressed=true]{background:#fff;color:#1d2e36}
+.say{min-height:24px;margin-top:12px;color:#fff}
+.states{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+.states>div{background:#17121d;border-radius:12px;padding:16px;font-size:13px;line-height:1.4}
+.states .ib{zoom:1.7;margin-bottom:6px;pointer-events:none}
+.states b{display:block}
+.states span{color:var(--quiet)}
+.big{height:210px;background:#17121d;border-radius:12px;margin-top:14px}
+.big svg{width:100%;height:100%;display:block}
+.film{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}
+.film figure{margin:0;background:#17121d;border-radius:10px;padding:6px 4px 10px;text-align:center}
+.film svg{width:100%;height:88px;display:block}
+.film figcaption{font-size:12.5px;color:var(--quiet)}
+.closed{height:76px;position:relative}
+.closed svg{position:absolute;top:0;left:50%;width:300px;height:48px;translate:-50% 0}
+@media(max-width:640px){.states,.film{grid-template-columns:1fr 1fr}.panel{padding-inline:18px}.bat span{display:none}}
+
+.panel{height:auto;padding-bottom:14px}
+[data-theme=light] .panel{--ink:#241c21;--on-ink:#fff9f5;--quiet:#63565d;--well:rgb(40 20 34/.07);--well-2:rgb(40 20 34/.13);--hair:rgb(40 20 34/.1);--warn:#8a5000;color:var(--ink);background:linear-gradient(180deg,#fff9f5 34px,#ece2f6 66%,#e2d7f2)}
+.panel{--warn:#ffc46b}
+[data-theme=light] .bat{color:#1c6b41}
+.use{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;padding:5px 0 9px;border-bottom:1px solid var(--hair);font-variant-numeric:tabular-nums}
+.use span{display:block;color:var(--quiet);font-size:12px;line-height:17px;white-space:nowrap}
+.use b{display:block;font-size:15px;line-height:21px;font-weight:650;white-space:nowrap}
+.use [data-warn] b{color:var(--warn)}
+.row .n2{flex:none}.row .gap{flex:1}
+.row .second{color:var(--quiet);width:17px;height:17px}
+.sub{display:flex;margin:2px 0 6px}
+.pick{margin:0}.set b{font-weight:600}
+main .panel button{white-space:nowrap}
+.panel .seg button{padding:0 11px}
+</style></head><body><main>
+<h1>DuoView usage and picture settings</h1>
+<p>Two layouts for the DuoView section. The buttons work, and the numbers are examples. The row of module icons is left out here.</p>
+<div class="set"><b>Show</b><div class="pick" id="cases"></div></div>
+<div class="set"><b>Theme</b><div class="pick" id="themes"></div></div>
+<h2>A. Everything on one page (my pick)</h2><p>A little taller than the section is now. Usage is always in view.</p><div class="desk"><div class="panel" data-l="A"></div></div>
+<h2>B. Two pages</h2><p>More space around each setting, but it is taller and usage is one more click away.</p><div class="desk"><div class="panel" data-l="B"></div></div>
+</main><script>
+const I={"volume": "M4 9h4l5-4v14l-5-4H4zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14", "touch": "M9 12V5a2 2 0 0 1 4 0v6l4.5 1a2 2 0 0 1 1.5 2.3L18 21h-7l-5-6a1.6 1.6 0 0 1 2.4-2L9 13.5M5.5 6.5a5.5 5.5 0 0 1 11 0", "power": "M12 3v8M7 6a8 8 0 1 0 10 0", "external": "M13 4h7v7m0-7-9 9m8 1v6H4V5h6", "pin": "m8 3 8 0-1 7 3 3v2H6v-2l3-3-1-7Zm4 12v6", "close": "m6 6 12 12M6 18 18 6"};
+const svg=(n,c='')=>`<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true"><path d="${I[n]||''}"/></svg>`
+const cases={normal:'Normal use',still:'Nothing moving',weak:'Weak network',fresh:'Just connected',old:'Older DuoView'}
+const s={c:'normal',theme:'dark',page:'controls',sound:'Laptop',touch:'On',res:'Balanced',q:'Standard',fps:'60',busy:false}
+const size={'Large text':'1152 × 864',Balanced:'1440 × 1080',Sharp:'2048 × 1536'},rate={Low:4,Standard:8,High:16}
+const seg=(k,l,o,n=o)=>`<div class="seg" role="group" aria-label="${l}">${o.map((v,i)=>`<button data-k="${k}" data-v="${v}" aria-pressed="${s[k]===v}">${n[i]}</button>`).join('')}</div>`
+const res=()=>seg('res','Resolution',['Large text','Balanced','Sharp']),q=()=>seg('q','Picture quality',['Low','Standard','High']),fps=()=>seg('fps','Frame rate',['30','60'],['30 FPS','60 FPS'])
+const snd=()=>seg('sound','Play sound on',['Laptop','Second screen']),tch=()=>seg('touch','Touch on the iPad',['On','Off'])
+const cell=(l,v,x,w)=>`<div ${w?'data-warn':''}><span>${l}</span><b>${v}</b><span>${x}</span></div>`
+function usage(){const max=rate[s.q],c=s.c,f=s.fps-1
+ return `<div class="use">${cell('DuoView is using',c==='still'?'1% CPU':'5% CPU','176 MB of memory')}
+ ${s.busy?cell('Picture','Changing','Back in a second'):cell('Picture',c==='still'?'Still':(c==='weak'?Math.min(f,24):f)+' FPS',c==='still'?'Nothing is moving':size[s.res])}
+ ${cell('Data',c==='still'?'0.1 Mbps':c==='weak'?'2.4 Mbps':(max*.95).toFixed(1)+' Mbps',c==='weak'?`Cut to ${Math.min(3,max)} from ${max} Mbps`:`Up to ${max} Mbps`)}
+ ${c==='fresh'?cell('Connection','Checking','Just connected'):c==='weak'?cell('Connection','Weak','64 ms delay, 4% lost',1):cell('Connection','Good','9 ms delay')}</div>`}
+const row=(i,n,x)=>`<div class="row">${svg(i)}<span class="n">${n}</span>${x}</div>`
+const plain=(n,x)=>`<div class="row"><span class="n">${n}</span>${x}</div>`
+const ends='<button class="sb">Open DuoView</button><button class="sb">Quit DuoView</button>'
+const controls=()=>row('volume','Play sound on',snd())+row('touch','Touch on the iPad',tch())+row('external','DuoView window','<button class="sb">Open DuoView</button>')+row('power','Second screen <small>iPad connected</small>','<button class="sb">Quit DuoView</button>')
+function body(l){if(s.c==='old')return controls()
+ if(l==='A')return usage()+`<div class="row"><span class="n2">Sound</span>${snd()}<span class="gap"></span><span class="n2">iPad touch</span>${tch()}</div>
+ <div class="row"><span class="n2">Resolution</span>${res()}<span class="gap"></span>${fps()}</div>
+ <div class="row"><span class="n2">Quality</span>${q()}<span class="gap"></span>${ends}</div>`
+ return `<div class="sub">${seg('page','Page',['controls','picture'],['Controls','Picture and usage'])}</div>`+(s.page==='controls'?controls():usage()+plain('Resolution',res())+plain('Picture quality',q())+plain('Frame rate',fps()))}
+const duo='<svg class="i" viewBox="0 0 24 24"><path d="M12.5 15H2V4h17v3M5 19h7.5"/><rect class="pad" x="15.5" y="10" width="6.5" height="10" rx="1.2"/></svg>'
+function draw(){document.body.dataset.theme=s.theme
+ document.querySelectorAll('.panel').forEach(p=>p.innerHTML=`<div class="head"><img class="home" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iOSAxMCA0NiA0NiI+CiAgPGRlZnM+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImNoYXJhY3RlciIgeDE9IjI0JSIgeTE9IjAlIiB4Mj0iNzYlIiB5Mj0iMTAwJSI+CiAgICAgIDxzdG9wIHN0b3AtY29sb3I9IiNCODdBRkYiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNzYzMUQzIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KICA8cGF0aCBkPSJNMTMgMzAgMjAgMzIgMjIgMTMgMzAgMjRIMzRMNDIgMTMgNDQgMzIgNTEgMzAgNDkgNDJRNDQgNTIgMzIgNTMgMjAgNTIgMTUgNDJaIgogICAgZmlsbD0idXJsKCNjaGFyYWN0ZXIpIiBzdHJva2U9IiM3NDM1QzciIHN0cm9rZS13aWR0aD0iMS4zIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CiAgPHBhdGggZD0iTTE5IDM0IDI5IDM3IDI4IDQzUTIxIDQ0IDE5IDM0Wk00NSAzNCAzNSAzNyAzNiA0M1E0MyA0NCA0NSAzNFoiIGZpbGw9IiNGQkY1RkYiLz4KPC9zdmc+DQo=" alt=""><span class="title">DuoView</span><div class="acts"><span class="bat">82%</span><button class="ib duo" data-s="streaming" aria-pressed="true" aria-label="DuoView controls">${duo}</button><button class="ib" aria-label="Pin">${svg('pin')}</button><button class="ib" aria-label="Close">${svg('close')}</button></div></div><div class="body">${body(p.dataset.l)}</div>`)
+ cases_.innerHTML=Object.entries(cases).map(([k,v])=>`<button data-k="c" data-v="${k}" aria-pressed="${s.c===k}">${v}</button>`).join('')
+ themes_.innerHTML=['dark','light'].map(k=>`<button data-k="theme" data-v="${k}" aria-pressed="${s.theme===k}">${k[0].toUpperCase()+k.slice(1)}</button>`).join('')}
+const cases_=document.getElementById('cases'),themes_=document.getElementById('themes')
+let t;document.onclick=e=>{const b=e.target.closest('[data-k]');if(!b)return;const {k,v}=b.dataset;if(k==='res'&&s.res!==v){s.busy=true;clearTimeout(t);t=setTimeout(()=>{s.busy=false;draw()},1000)}s[k]=v;draw();document.querySelector(`[data-k="${k}"][data-v="${v}"]`)?.focus({preventScroll:true})}
+draw()
+</script></body></html>

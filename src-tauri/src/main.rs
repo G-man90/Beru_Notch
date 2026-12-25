@@ -9,6 +9,7 @@ mod clipboard;
 mod color;
 mod desktop;
 mod downloads;
+mod duoview;
 mod input;
 mod loopback;
 mod media;
@@ -152,6 +153,25 @@ async fn bluetooth_set(app: tauri::AppHandle, id: String, connect: bool) -> Resu
 }
 
 #[tauri::command]
+fn duoview_snapshot(duoview: State<'_, duoview::DuoView>) -> duoview::Snapshot {
+    duoview.get()
+}
+
+#[tauri::command]
+async fn duoview_action(app: tauri::AppHandle, action: duoview::Action) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<duoview::DuoView>().apply(action))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn duoview_usage(app: tauri::AppHandle) -> Option<duoview::Usage> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<duoview::DuoView>().usage())
+        .await
+        .ok()?
+}
+
+#[tauri::command]
 fn windows_settings(target: quick::Target) -> Result<(), String> {
     quick::open(target)
 }
@@ -217,6 +237,10 @@ fn main() {
             if let Ok(folder) = app.path().download_dir() {
                 downloads::watch(app.handle().clone(), shell.clone(), folder)?;
             }
+            app.manage(duoview::DuoView::start(
+                app.handle().clone(),
+                shell.clone(),
+            )?);
             let audio = audio::Audio::start(app.handle().clone(), shell)?;
             let stats = stats::Stats::start(app.handle().clone())?;
             app.manage(media);
@@ -277,6 +301,9 @@ fn main() {
             quick_alarm,
             bluetooth_snapshot,
             bluetooth_set,
+            duoview_snapshot,
+            duoview_action,
+            duoview_usage,
             windows_settings,
             wifi_control,
             get_config,

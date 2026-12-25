@@ -75,6 +75,20 @@ export interface AlarmSnapshot {
 }
 export type AlarmAction = { type: 'start' | 'add'; ms: number } | { type: 'pause' | 'resume' | 'snooze' | 'stop' }
 
+export type DuoViewState = 'stopped' | 'starting' | 'off' | 'waiting' | 'streaming'
+export interface DuoViewSnapshot { state: DuoViewState; soundOnViewer: boolean; touch: boolean
+  /** An older DuoView has no picture settings. */
+  resolution?: 'large' | 'balanced' | 'sharp' | null; quality?: 'low' | 'standard' | 'high' | null; fps?: number | null
+}
+/** `fps` is 0 while nothing on the screen moves. `maxMbps` drops on a weak network. */
+export interface DuoViewUsage {
+  cpuPercent: number; memoryMb: number
+  stream: { width: number; height: number; fps: number; mbps: number; maxMbps: number } | null
+  network: { roundTripMs: number; lossPercent: number } | null
+}
+export type DuoViewAction = 'start' | 'open' | 'quit' | 'sound_laptop' | 'sound_viewer' | 'touch_on' | 'touch_off'
+  | 'resolution_large' | 'resolution_balanced' | 'resolution_sharp' | 'quality_low' | 'quality_standard' | 'quality_high' | 'fps_30' | 'fps_60'
+
 export type WifiRadio = 'unavailable' | 'unknown' | 'blocked' | 'off' | 'on'
 export interface WifiNetwork {
   name: string
@@ -101,7 +115,7 @@ export const moduleNames = {
 }
 export type ModuleId = keyof typeof moduleNames
 
-export type Gesture = 'blink' | 'look' | 'wake' | 'tap' | 'music' | 'alarm' | 'peek' | 'charge' | 'low' | 'sleep'
+export type Gesture = 'blink' | 'look' | 'wake' | 'tap' | 'music' | 'alarm' | 'peek' | 'charge' | 'low' | 'sleep' | 'split'
 
 export interface Config {
   hoverWidth: number
@@ -184,6 +198,11 @@ export const ipc = {
   alarm: (action?: AlarmAction) => invoke<AlarmSnapshot>('quick_alarm', { action }),
   onAlarm: (change: (alarm: AlarmSnapshot) => void) => listen<AlarmSnapshot>('alarm', ({ payload }) => change(payload)),
   onDownloaded: (change: () => void) => listen('downloaded', change),
+  duoview: () => invoke<DuoViewSnapshot>('duoview_snapshot'),
+  duoviewAction: (action: DuoViewAction) => invoke<void>('duoview_action', { action }),
+  duoviewUsage: () => invoke<DuoViewUsage | null>('duoview_usage'),
+  onDuoview: (change: (duoview: DuoViewSnapshot) => void) => listen<DuoViewSnapshot>('duoview', ({ payload }) => change(payload)),
+  onSplit: (change: () => void) => listen('split', change),
   wifi: (action: WifiAction) => invoke<WifiSnapshot>('wifi_control', { action }),
   openWindows: (target: 'sound' | 'bluetooth' | 'wifi' | 'notifications') => invoke<void>('windows_settings', { target }),
   save: (value: Config) => invoke<Config>('save_config', { value }),

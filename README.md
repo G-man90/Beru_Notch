@@ -8,6 +8,8 @@ BERU is a Windows 11 desktop notch. Click the glow at the top center of the prim
 2. Download the file that ends in `-setup.exe`. The source code zip does not contain the app.
 3. Open the file to install BERU. The installer is not signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
 
+For the DuoView controls, use the [BERU × DuoView crossover](https://github.com/G-man90/Beru_Notch/releases/tag/beru-x-duoview) instead. It replaces the regular BERU and keeps your settings.
+
 To update, quit BERU from its tray icon, then install the newer version the same way. Your settings are kept.
 
 ## Run from source
@@ -49,6 +51,7 @@ To publish a version, set the same new number in `package.json`, `src-tauri/Carg
 - Battery alerts appear when you plug in, and once each when the battery falls to 20% and 10%. Turn them off in **Settings > Notch**.
 - The closed notch shows browser downloads that save to your Windows Downloads folder, with the amount and speed. It cannot show a percentage, because the unfinished file does not state its full size. Very short downloads can finish before BERU sees them.
 - **Settings > Icon** sets the color of BERU's face: the original purple, the main color of your color mode, one or two colors that you pick, or two colors from the album cover. The tray and app icons stay purple.
+- The second-screen button left of the pin starts DuoView. While DuoView waits for an iPad, the button opens the DuoView window. Once an iPad is connected, it opens controls to switch the sound, turn touch on the iPad on or off, open DuoView, or quit it. A second page shows what DuoView is using and changes the resolution, picture quality, and frame rate. Get DuoView from its [latest release](https://github.com/G-man90/DuoView/releases/latest). BERU finds an installed DuoView by itself; open any other copy once first.
 - **Settings > Gestures** controls how BERU moves: blinking, watching your cursor, dancing to the music, and more. Choose how lively the gestures are, turn single ones off, or turn them all off. BERU stays still when animation effects are off in Windows.
 - BERU moves back to the top center when the screen resolution or scaling changes.
 
@@ -56,5 +59,5 @@ To publish a version, set the same new number in `package.json`, `src-tauri/Carg
 
 The sidebar in Settings separates Notch, Appearance, Audio glow, Icon, Gestures, and Modules. Changes are previewed and saved as you make them. The live settings window saves `%APPDATA%\com.felix.notch\settings.json`. Clipboard history is stored under `%LOCALAPPDATA%\com.felix.notch\clipboard`. Change themes and module order in Settings.
 
-`src-tauri/src` owns the Windows hooks, media, overlay, audio, stats, Bluetooth, clipboard, downloads, battery alerts, and quick alarm. `src/ipc.ts` is the typed frontend interface. The React views live in `src/features`, `src/ui`, and `src/theme`. BERU loads the notch window at startup and keeps it hidden between uses.
+`src-tauri/src` owns the Windows hooks, media, overlay, audio, stats, Bluetooth, clipboard, downloads, battery alerts, quick alarm, and the link to DuoView. `src/ipc.ts` is the typed frontend interface. The React views live in `src/features`, `src/ui`, and `src/theme`. BERU loads the notch window at startup and keeps it hidden between uses.
 

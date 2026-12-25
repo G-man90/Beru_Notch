@@ -1,10 +1,11 @@
 name: Release
 
 # Push a tag such as v0.1.0 to test, build and publish the Windows installer.
+# The tag beru-x-duoview publishes the DuoView crossover, which is not a new BERU version.
 # A manual run builds the installer without publishing it.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "beru-x-duoview"]
   workflow_dispatch:
 
 permissions:
@@ -24,7 +25,7 @@ jobs:
           node-version: 22
           cache: npm
       - name: Check that the tag matches the app version
-        if: github.ref_type == 'tag'
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           if ("v$version" -ne $env:GITHUB_REF_NAME) {
@@ -34,8 +35,18 @@ jobs:
       - run: npm run build
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - run: npm run tauri -- build
+      - name: Publish the BERU x DuoView crossover
+        if: github.ref == 'refs/tags/beru-x-duoview'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $built = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe)
+          if ($built.Count -ne 1) { throw "Expected one installer, found $($built.Count)" }
+          $setup = Copy-Item $built[0] BERU-x-DuoView-setup.exe -PassThru
+          gh release create $env:GITHUB_REF_NAME $setup.FullName --verify-tag --latest=false --title "BERU × DuoView" --notes-file .github/beru-x-duoview.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Publish the installer
-        if: github.ref_type == 'tag'
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -29,7 +29,7 @@ mod face;
 mod patterns;
 
 pub use alerts::{alarm_hits, tab_hit};
-pub use face::peek_hit;
+pub use face::{peek_hit, SPLIT_TIME};
 
 const WIDTH: f32 = 340.0;
 const HEIGHT: f32 = 74.0;
@@ -57,10 +57,16 @@ pub fn hit_rect(bounds: RECT, scale: f64, mode: PanelMode, playing: bool, config
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum HudKind {
-    Volume { muted: bool },
+    Volume {
+        muted: bool,
+    },
     Brightness,
-    Power { low: bool },
+    Power {
+        low: bool,
+    },
     Downloaded,
+    /// BERU splits in two when DuoView starts.
+    Split,
 }
 
 impl HudKind {
@@ -519,13 +525,16 @@ impl Surface {
     }
 
     unsafe fn hud(&self, hud: Hud, elapsed: f32, frame: &Frame<'_>) {
+        if hud.kind == HudKind::Split {
+            return self.split(frame, elapsed);
+        }
         self.brush.SetColor(&rgba([0.018, 0.015, 0.023], 0.98));
         self.target.FillGeometry(&self.hud_shape, &self.brush, None);
         let white = [0.99, 0.99, 1.0];
         match hud.kind {
             HudKind::Power { low } => return self.power_alert(low, hud.level, frame, elapsed),
             HudKind::Downloaded => return self.downloaded_alert(frame.downloaded, frame, elapsed),
-            HudKind::Volume { .. } | HudKind::Brightness => {}
+            HudKind::Volume { .. } | HudKind::Brightness | HudKind::Split => {}
         }
         let track = rect(64.0, 22.0, 307.0, 29.0);
         self.rounded(track, 3.5, [0.20, 0.19, 0.21], 1.0);
@@ -540,7 +549,7 @@ impl Surface {
         }
         self.brush.SetColor(&rgba(white, 1.0));
         match hud.kind {
-            HudKind::Power { .. } | HudKind::Downloaded => {}
+            HudKind::Power { .. } | HudKind::Downloaded | HudKind::Split => {}
             HudKind::Brightness => {
                 let center = point(43.0, 25.5);
                 self.target.DrawEllipse(
@@ -1261,6 +1270,7 @@ mod tests {
             HudKind::Power { low: false },
             HudKind::Power { low: true },
             HudKind::Downloaded,
+            HudKind::Split,
         ] {
             unsafe {
                 surface.target.BeginDraw();

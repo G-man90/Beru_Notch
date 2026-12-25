@@ -12,6 +12,8 @@ import { Calculator } from '../features/calculator/Calculator'
 import { Clipboard } from '../features/clipboard/Clipboard'
 import { Alarm } from '../features/alarm/Alarm'
 import { Wifi } from '../features/wifi/Wifi'
+import { DuoView, DuoViewButton, duoViewStopped } from '../features/duoview/DuoView'
+import { useSnapshot } from '../hooks/useSnapshot'
 
 export const moduleIcons: Record<ModuleId, IconName> = {
   media: 'music', system: 'activity', network: 'traffic', quick: 'bolt',
@@ -74,16 +76,24 @@ function PanelContents({ expanded }: { expanded: boolean }) {
   const stats = useStats()
   usePanelGestures(expanded, stats?.battery)
   const [view, setView] = useState<ModuleId>('media')
+  const [duoview] = useSnapshot(ipc.duoview, ipc.onDuoview, duoViewStopped)
+  const [controls, setControls] = useState(false)
   const [peek, setPeek] = useState<ModuleId>()
   const active = modules.filter(({ enabled }) => enabled)
   const enabled = active.map(({ id }) => id)
   const selected = active.some(({ id }) => id === view) ? view : active[0]?.id
+  const connected = duoview.state === 'streaming'
+  const second = controls && connected
   const body = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLElement>(null)
 
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = 0
-  }, [expanded, modules, selected])
+  }, [expanded, modules, selected, second])
+
+  useEffect(() => {
+    if (!connected) setControls(false)
+  }, [connected])
 
   useEffect(() => {
     const node = panel.current
@@ -120,6 +130,7 @@ function PanelContents({ expanded }: { expanded: boolean }) {
 
       switched = true
       const direction = Math.sign(distance)
+      setControls(false)
       setView((current) => {
         const index = Math.max(0, ids.indexOf(current))
         return ids[(index + direction + ids.length) % ids.length]
@@ -161,12 +172,17 @@ function PanelContents({ expanded }: { expanded: boolean }) {
     }
   }
 
+  function show(id: ModuleId) {
+    setView(id)
+    setControls(false)
+  }
+
   function arrow(event: KeyboardEvent<HTMLDivElement>) {
     const direction = { ArrowRight: 1, ArrowLeft: -1 }[event.key]
     if (!direction || !selected) return
     event.preventDefault()
     const next = (enabled.indexOf(selected) + direction + enabled.length) % enabled.length
-    setView(enabled[next])
+    show(enabled[next])
     event.currentTarget.querySelectorAll('button')[next]?.focus({ preventScroll: true })
   }
 
@@ -180,17 +196,18 @@ function PanelContents({ expanded }: { expanded: boolean }) {
       transition={reduced ? { duration: 0 } : expanded
         ? { duration: .29, times: [0, .51, .73, 1], ease: ['easeOut', 'easeInOut', 'easeOut'] }
         : { duration: .14, ease: 'easeOut' }}>
-      <main className={'notch ' + (expanded ? 'dashboard' : 'mini')} data-view={expanded ? selected : undefined} ref={panel}
+      <main className={'notch ' + (expanded ? 'dashboard' : 'mini')} data-view={expanded ? second ? 'duoview' : selected : undefined} ref={panel}
         onClick={(event) => tapped(event.target)}
         style={{ '--art': art } as CSSProperties}>
         {expanded ? (
           <>
             <header className="notch-head">
               <LiveFace label="BERU" />
-              <h1 className="notch-title" data-peek={peek !== undefined && peek !== selected}>
-                {peek ?? selected ? moduleNames[(peek ?? selected)!] : 'BERU'}</h1>
+              <h1 className="notch-title" data-peek={peek !== undefined && (second || peek !== selected)}>
+                {peek ? moduleNames[peek] : second ? 'DuoView' : selected ? moduleNames[selected] : 'BERU'}</h1>
               <div className="head-actions">
                 <Battery battery={stats?.battery} />
+                <DuoViewButton state={duoview.state} open={second} toggle={() => setControls(!second)} />
                 <IconButton icon="pin" title={pinned ? 'Unpin panel' : 'Pin panel'} pressed={pinned} click={() => act('toggle_pin')} />
                 <IconButton icon="settings" title="Settings" click={() => act('settings')} />
                 <IconButton icon="close" title="Close panel" click={() => act('collapse')} />
@@ -200,18 +217,19 @@ function PanelContents({ expanded }: { expanded: boolean }) {
               style={{ '--count': active.length } as CSSProperties} onKeyDown={arrow} onPointerLeave={() => setPeek(undefined)}>
               {active.map(({ id }) =>
                 <button type="button" role="tab" key={id} aria-label={moduleNames[id]} title={moduleNames[id]} aria-controls="notch-view"
-                  aria-selected={id === selected} tabIndex={id === selected ? 0 : -1}
-                  onPointerEnter={() => setPeek(id)} onClick={() => setView(id)}><Icon name={moduleIcons[id]} size={16} /></button>)}
+                  aria-selected={!second && id === selected} tabIndex={id === selected ? 0 : -1}
+                  onPointerEnter={() => setPeek(id)} onClick={() => show(id)}><Icon name={moduleIcons[id]} size={16} /></button>)}
             </div>}
-            <div className="dashboard-body" id="notch-view" role="tabpanel" aria-label={selected ? moduleNames[selected] : 'Notch'} ref={body}>
-              {selected ? <div key={selected} className={'notch-view view-' + selected}>{widget(selected)}</div> :
+            <div className="dashboard-body" id="notch-view" role="tabpanel" aria-label={second ? 'DuoView' : selected ? moduleNames[selected] : 'Notch'} ref={body}>
+              {second ? <div key="duoview" className="notch-view view-duoview"><DuoView duoview={duoview} /></div>
+                : selected ? <div key={selected} className={'notch-view view-' + selected}>{widget(selected)}</div> :
                 <p className="empty">Choose which views to show in Settings.</p>}
             </div>
           </>
         ) : (
           <MiniMedia expand={() => act('expand')} />
         )}
-        {expanded && selected === 'system' && <DebugStats stats={stats} />}
+        {expanded && !second && selected === 'system' && <DebugStats stats={stats} />}
         {error && <p className="error" role="alert">{error}</p>}
       </main>
     </motion.div>
